@@ -169,7 +169,7 @@ def main() -> int:
             QTimer.singleShot(100, _check_ready_and_show)
         else:
             log.info("Initialization complete, showing UI")
-            window.show_overlay()
+            window.show_overlay
 
     _check_ready_and_show()
 

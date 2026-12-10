@@ -42,6 +42,7 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=['assets\\icon.ico'],
+    manifest='app.manifest',
 )
 coll = COLLECT(
     exe,
