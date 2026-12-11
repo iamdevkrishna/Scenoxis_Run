@@ -67,19 +67,23 @@ def _get_set_wca():
     return _set_wca
 
 
-def apply_blur(hwnd: int, dark_mode: bool = True, tint_color: int = 0x01000000) -> bool:
+def apply_blur(
+    hwnd: int,
+    dark_mode: bool = True,
+    tint_color: int = 0x01000000,
+    blur_radius: int | None = None,
+) -> bool:
     """
-    Apply Windows 10/11 Acrylic blur to the given HWND.
-
-    Uses SetWindowCompositionAttribute (WCA) with ACCENT_ENABLE_ACRYLICBLURBEHIND.
-    On Windows 11+, also sets DWMWA_WINDOW_CORNER_PREFERENCE to natively round
-    the window corners at the compositor level, eliminating black corner artifacts.
+    Apply Windows 10/11 Acrylic blur or macOS compositor blur to the given window.
     """
     if sys.platform == "darwin":
         from core.macos.blur import apply_blur as _mac_apply_blur
-        return _mac_apply_blur(hwnd, dark_mode=dark_mode)
+        return _mac_apply_blur(hwnd, dark_mode=dark_mode, blur_radius=blur_radius)
     if sys.platform != "win32":
         return False
+
+    from core.config import get_blur_amount
+    blur_val = get_blur_amount() if blur_radius is None else max(0, min(100, int(blur_radius)))
 
     dwmapi = ctypes.windll.dwmapi
 
@@ -125,8 +129,9 @@ def apply_blur(hwnd: int, dark_mode: bool = True, tint_color: int = 0x01000000) 
         margins = MARGINS(-1, -1, -1, -1)
         dwmapi.DwmExtendFrameIntoClientArea(ctypes.wintypes.HWND(hwnd), ctypes.byref(margins))
 
-        # 2. Set Backdrop type to Acrylic
-        backdrop_type = ctypes.c_int(DWMSBT_TRANSIENTWINDOW)
+        # 2. Set Backdrop type (None if blur disabled, Acrylic otherwise)
+        DWMSBT_NONE = 1
+        backdrop_type = ctypes.c_int(DWMSBT_NONE if blur_val <= 2 else DWMSBT_TRANSIENTWINDOW)
         res = dwmapi.DwmSetWindowAttribute(
             ctypes.wintypes.HWND(hwnd),
             ctypes.wintypes.DWORD(DWMWA_SYSTEMBACKDROP_TYPE),
@@ -157,6 +162,9 @@ def apply_blur(hwnd: int, dark_mode: bool = True, tint_color: int = 0x01000000) 
     # ── Fallback to WCA Acrylic ───────────────────────────────────────────
     try:
         fn = _get_set_wca()
+        if blur_val <= 2:
+            remove_blur(hwnd)
+            return True
         if fn is not None:
             accent = _ACCENT_POLICY()
             accent.AccentState   = ACCENT_ENABLE_BLURBEHIND
@@ -186,6 +194,9 @@ def remove_blur(hwnd: int) -> None:
         return
     try:
         fn = _get_set_wca()
+        if blur_val <= 2:
+            remove_blur(hwnd)
+            return True
         if fn is not None:
             accent = _ACCENT_POLICY()
             accent.AccentState = ACCENT_DISABLED

@@ -294,7 +294,7 @@ class OverlayWindow(QWidget):
 
     def _get_window_width(self) -> int:
         from core.config import get_window_width
-        return get_window_width() if sys.platform == "darwin" else WINDOW_WIDTH
+        return get_window_width()
 
     def _build_ui(self):
         outer = QVBoxLayout(self)
@@ -352,7 +352,7 @@ class OverlayWindow(QWidget):
         import os
         import re
         from core.config import is_dark_mode, get_resource_path, get_ui_scale
-        scale = get_ui_scale() if sys.platform == "darwin" else 1.0
+        scale = get_ui_scale()
         if hasattr(self, "_search"):
             self._search.apply_ui_scale(scale)
         if hasattr(self, "_search_icon"):
@@ -515,12 +515,17 @@ class OverlayWindow(QWidget):
 
     def _apply_acrylic(self):
         try:
-            from core.config import is_dark_mode
+            from core.config import is_dark_mode, get_blur_amount
             from core import dwm_blur
             hwnd = int(self.winId())
             # Tint nearly transparent — let DWM just blur, we paint our own
             # dark background inside the rounded clip path in paintEvent
-            dwm_blur.apply_blur(hwnd, dark_mode=is_dark_mode(), tint_color=0x01000000)
+            dwm_blur.apply_blur(
+                hwnd,
+                dark_mode=is_dark_mode(),
+                tint_color=0x01000000,
+                blur_radius=get_blur_amount(),
+            )
         except Exception as exc:
             log.debug("_apply_acrylic failed: %s", exc)
 
@@ -601,9 +606,9 @@ class OverlayWindow(QWidget):
                 painter.setClipPath(clip_path)
 
             # ── Layer 1: Semi-transparent background ──────────────────────────────
+            from core.config import get_blur_amount
+            blur_val = get_blur_amount()
             if sys.platform == "darwin":
-                from core.config import get_blur_amount
-                blur_val = get_blur_amount()
                 if dark:
                     bg_alpha = 228 if blur_val <= 2 else 138
                     painter.fillRect(self.rect(), QColor(18, 20, 24, bg_alpha))
@@ -611,10 +616,15 @@ class OverlayWindow(QWidget):
                     bg_alpha = 235 if blur_val <= 2 else 168
                     painter.fillRect(self.rect(), QColor(245, 245, 248, bg_alpha))
             else:
-                if dark:
-                    painter.fillRect(self.rect(), QColor(0, 0, 0, 110))
+                if blur_val <= 2:
+                    bg_alpha = 232 if dark else 238
                 else:
-                    painter.fillRect(self.rect(), QColor(245, 245, 248, 140))
+                    # blur_val 48 -> ~110 dark / ~140 light; higher blur_val -> lighter tint for stronger blur
+                    if dark:
+                        bg_alpha = max(48, min(200, int(round(165 - blur_val * 1.15))))
+                    else:
+                        bg_alpha = max(75, min(210, int(round(190 - blur_val * 1.05))))
+                painter.fillRect(self.rect(), QColor(0, 0, 0, bg_alpha) if dark else QColor(245, 245, 248, bg_alpha))
 
             # ── Layer 2: Glossy top reflection (Spotlight signature) ───────────────
             gloss = QLinearGradient(0, 0, 0, 60)
