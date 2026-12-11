@@ -188,16 +188,25 @@ class _GlowingLogoIcon(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(26, 26)
+        self.setFixedSize(36, 36)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self._phase = 0.0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._pix_dark: Optional[QPixmap] = None
         self._pix_light: Optional[QPixmap] = None
-        self._glow_dark: Optional[QPixmap] = None
-        self._glow_light: Optional[QPixmap] = None
+        self._glow_dark_outer: Optional[QPixmap] = None
+        self._glow_dark_inner: Optional[QPixmap] = None
+        self._glow_light_outer: Optional[QPixmap] = None
+        self._glow_light_inner: Optional[QPixmap] = None
         self._load_pixmaps()
+
+    @staticmethod
+    def _make_feathered(pix: QPixmap, small_sz: int) -> QPixmap:
+        return (
+            pix.scaled(small_sz, small_sz, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            .scaled(72, 72, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        )
 
     def _load_pixmaps(self):
         from core.config import get_resource_path
@@ -205,10 +214,8 @@ class _GlowingLogoIcon(QWidget):
         img = QImage(path)
         if not img.isNull():
             self._pix_dark = QPixmap.fromImage(img)
-            self._glow_dark = (
-                self._pix_dark.scaled(12, 12, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-                .scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            )
+            self._glow_dark_outer = self._make_feathered(self._pix_dark, 7)
+            self._glow_dark_inner = self._make_feathered(self._pix_dark, 12)
             # Create dark silhouette for light mode
             inv = img.copy()
             for y in range(inv.height()):
@@ -217,10 +224,8 @@ class _GlowingLogoIcon(QWidget):
                     if c.alpha() > 0:
                         inv.setPixelColor(x, y, QColor(20, 22, 28, c.alpha()))
             self._pix_light = QPixmap.fromImage(inv)
-            self._glow_light = (
-                self._pix_light.scaled(12, 12, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-                .scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            )
+            self._glow_light_outer = self._make_feathered(self._pix_light, 7)
+            self._glow_light_inner = self._make_feathered(self._pix_light, 12)
 
     def start_animation(self):
         if not self._timer.isActive():
@@ -235,12 +240,11 @@ class _GlowingLogoIcon(QWidget):
 
     def paintEvent(self, event):
         from core.config import is_dark_mode
-        from PySide6.QtCore import QPointF, QRectF
-        from PySide6.QtGui import QRadialGradient
 
         dark = is_dark_mode()
         pix = self._pix_dark if dark else self._pix_light
-        glow_pix = self._glow_dark if dark else self._glow_light
+        glow_outer = self._glow_dark_outer if dark else self._glow_light_outer
+        glow_inner = self._glow_dark_inner if dark else self._glow_light_inner
         if pix is None:
             return
 
@@ -252,27 +256,35 @@ class _GlowingLogoIcon(QWidget):
         cx, cy = w * 0.5, h * 0.5
         pulse = 0.5 + 0.5 * math.sin(self._phase)
 
-        # Animated radial white glow behind the logo
-        glow_col = QColor(255, 255, 255, int(45 + 55 * pulse)) if dark else QColor(40, 80, 160, int(25 + 30 * pulse))
-        rg = QRadialGradient(QPointF(cx, cy), w * 0.54)
-        rg.setColorAt(0.0, glow_col)
-        rg.setColorAt(0.6, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), glow_col.alpha() // 3))
-        rg.setColorAt(1.0, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), 0))
+        # Smooth, wide feathered radial white glow decaying cleanly inside widget bounds
+        rad = w * 0.50
+        glow_col = QColor(255, 255, 255, int(68 + 64 * pulse)) if dark else QColor(40, 80, 160, int(34 + 34 * pulse))
+        rg = QRadialGradient(QPointF(cx, cy), rad)
+        rg.setColorAt(0.00, glow_col)
+        rg.setColorAt(0.28, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), int(glow_col.alpha() * 0.62)))
+        rg.setColorAt(0.55, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), int(glow_col.alpha() * 0.24)))
+        rg.setColorAt(0.80, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), int(glow_col.alpha() * 0.06)))
+        rg.setColorAt(1.00, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(rg))
-        p.drawEllipse(QPointF(cx, cy), w * 0.54, h * 0.54)
+        p.drawEllipse(QPointF(cx, cy), rad, rad)
 
-        # Soft blurred halo pass (no sharp duplicate stroke)
-        pad = max(2.0, w * 0.14)
+        # Dual soft feathered optical halo passes
+        pad = max(4.0, w * 0.25)
         logo_rect = QRectF(pad, pad, w - pad * 2, h - pad * 2)
-        if glow_pix is not None:
+        if glow_outer is not None:
             p.save()
-            p.setOpacity(0.45 + 0.35 * pulse)
-            p.drawPixmap(logo_rect.adjusted(-2.5, -2.5, 2.5, 2.5).toRect(), glow_pix)
+            p.setOpacity(0.32 + 0.28 * pulse)
+            p.drawPixmap(logo_rect.adjusted(-6.0, -6.0, 6.0, 6.0).toRect(), glow_outer)
+            p.restore()
+        if glow_inner is not None:
+            p.save()
+            p.setOpacity(0.45 + 0.32 * pulse)
+            p.drawPixmap(logo_rect.adjusted(-2.8, -2.8, 2.8, 2.8).toRect(), glow_inner)
             p.restore()
 
         # Crisp white logo foreground
-        p.setOpacity(0.90 + 0.10 * pulse)
+        p.setOpacity(0.92 + 0.08 * pulse)
         p.drawPixmap(logo_rect.toRect(), pix)
         p.end()
 
@@ -409,8 +421,9 @@ class OverlayWindow(QWidget):
 
         # ── Top row: search icon + search bar + badge ───────────────────
         top_row = QHBoxLayout()
-        top_row.setContentsMargins(CARD_PADDING, 0, CARD_PADDING, 0)
-        top_row.setSpacing(6)
+        left_margin = (CARD_PADDING - 5) if sys.platform == "win32" else CARD_PADDING
+        top_row.setContentsMargins(left_margin, 0, CARD_PADDING, 0)
+        top_row.setSpacing(4 if sys.platform == "win32" else 6)
 
         # Search icon — Windows gets the animated glowing white Scenoxis logo; macOS keeps search icon
         self._search_icon = _GlowingLogoIcon() if sys.platform == "win32" else _MonoSearchIcon()
@@ -451,7 +464,7 @@ class OverlayWindow(QWidget):
         if hasattr(self, "_search"):
             self._search.apply_ui_scale(scale)
         if hasattr(self, "_search_icon"):
-            base_icon = 26 if sys.platform == "win32" else 22
+            base_icon = 36 if sys.platform == "win32" else 22
             icon_sz = max(18, int(round(base_icon * scale)))
             self._search_icon.setFixedSize(icon_sz, icon_sz)
         qss_path = get_resource_path("ui", "styles.qss")

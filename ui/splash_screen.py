@@ -86,14 +86,14 @@ class ScenoxisSplash(QWidget):
         pix = QPixmap(path)
         if not pix.isNull():
             self._logo_pix = pix
-            # Downsample + smooth upscale produces a true soft optical glow without sharp duplicate edges
+            # Downsample + smooth upscale produces a deep, soft feathered bloom
             tiny = pix.scaled(
-                22, 22,
+                14, 14,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
             self._glow_pix = tiny.scaled(
-                128, 128,
+                160, 160,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
@@ -162,27 +162,33 @@ class ScenoxisSplash(QWidget):
         orbit_y = math.sin(self._phase * 0.8) * 6.0
 
         aura_specs = [
-            (cx - 26 + orbit_x, cy - 22 + orbit_y, 95.0, QColor(255, 152, 24, int(52 + 34 * pulse))),
-            (cx + 22 - orbit_x, cy - 4 - orbit_y, 100.0, QColor(240, 30, 122, int(54 + 36 * pulse))),
-            (cx - 18 - orbit_y, cy + 20 + orbit_x * 0.5, 95.0, QColor(124, 62, 232, int(48 + 30 * pulse))),
-            (cx + 24 + orbit_x * 0.5, cy + 26 - orbit_y, 90.0, QColor(40, 200, 255, int(46 + 30 * pulse))),
+            (cx - 28 + orbit_x, cy - 22 + orbit_y, 132.0, QColor(255, 152, 24, int(56 + 34 * pulse))),
+            (cx + 24 - orbit_x, cy - 4 - orbit_y, 138.0, QColor(240, 30, 122, int(58 + 36 * pulse))),
+            (cx - 20 - orbit_y, cy + 20 + orbit_x * 0.5, 132.0, QColor(124, 62, 232, int(50 + 30 * pulse))),
+            (cx + 26 + orbit_x * 0.5, cy + 26 - orbit_y, 126.0, QColor(40, 200, 255, int(48 + 30 * pulse))),
         ]
         for ax, ay, rad, col in aura_specs:
             rg = QRadialGradient(QPointF(ax, ay), rad)
-            rg.setColorAt(0.0, col)
-            rg.setColorAt(0.55, QColor(col.red(), col.green(), col.blue(), col.alpha() // 3))
-            rg.setColorAt(1.0, QColor(col.red(), col.green(), col.blue(), 0))
+            rg.setColorAt(0.00, col)
+            rg.setColorAt(0.28, QColor(col.red(), col.green(), col.blue(), int(col.alpha() * 0.62)))
+            rg.setColorAt(0.56, QColor(col.red(), col.green(), col.blue(), int(col.alpha() * 0.24)))
+            rg.setColorAt(0.82, QColor(col.red(), col.green(), col.blue(), int(col.alpha() * 0.06)))
+            rg.setColorAt(1.00, QColor(col.red(), col.green(), col.blue(), 0))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(rg))
             p.drawEllipse(QPointF(ax, ay), rad, rad)
 
-        # ── Multi-pass glowing logo + crisp foreground logo ──────────────────
+        # ── Multi-pass feathered glowing logo + crisp foreground logo ────────
         logo_size = 86.0
         logo_x = cx - logo_size * 0.5
         logo_y = cy - logo_size * 0.5
         if self._logo_pix is not None:
             glow_src = self._glow_pix or self._logo_pix
-            for extra, alpha in ((18.0, 0.35 + 0.20 * pulse), (8.0, 0.45 + 0.25 * pulse)):
+            for extra, alpha in (
+                (36.0, 0.24 + 0.16 * pulse),
+                (20.0, 0.34 + 0.20 * pulse),
+                (9.0, 0.42 + 0.22 * pulse),
+            ):
                 p.save()
                 p.setOpacity(alpha)
                 glow_rect = QRectF(
