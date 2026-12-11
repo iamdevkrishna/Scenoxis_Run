@@ -263,18 +263,18 @@ FEATURES_DATA: List[Dict] = [
     {
         "title": "Settings, Themes, Appearance & Custom AI Models",
         "category": "System & Setup",
-        "summary": "Customize API keys, light/dark glass styling, width, UI scale, blur strength, and editable AI model IDs.",
+        "summary": "Interactive Settings dialog with live overlay preview, API key toggles, layout sliders, and editable AI models.",
         "steps": [
             "Right-click the Scenoxis Run tray icon (Windows) or click the menu bar icon (macOS) and select <b>Settings</b>.",
-            "Configure your <b>Groq API Key</b> (for chat & vision) and <b>Tavily API Key</b> (for live web search).",
-            "Tune appearance: <b>Theme</b> (System / Dark / Light), <b>Window Width</b> (480-960 px), <b>UI Scale</b> (0.80x-1.60x), and <b>Blur Amount</b> (0-100).",
-            "Pick a preset or type any custom model string into the editable <b>Chat Model</b> and <b>Vision Model</b> dropdowns.",
+            "In <b>Appearance</b>, adjust <b>Theme</b> (System / Dark / Light), <b>Window Width</b> (480-960 px), <b>UI Scale</b> (0.80x-1.60x), <b>Max Response Height</b> (320-760 px), <b>Blur Amount</b> (0-100%), <b>Intent Badge</b> visibility, and (Windows) <b>Logo Glow Intensity</b> & <b>Startup Splash Screen</b> while watching the live preview.",
+            "In <b>AI &amp; Models</b>, choose or type custom IDs into the editable <b>Chat Model</b> and <b>Vision Model</b> fields.",
+            "In <b>API Keys</b>, enter your <b>Groq API Key</b> and <b>Tavily API Key</b> (with Show/Hide toggles and status indicators) or click <b>Reset Defaults</b> anytime.",
         ],
         "examples": [
             "Default Vision Model: <code>qwen/qwen3.8-27b</code> (editable)",
             "Default Chat Model: <code>openai/gpt-oss-120b</code> (or <code>llama-3.3-70b-versatile</code>, <code>qwen/qwen3-32b</code>, etc.)",
         ],
-        "tip": "All appearance changes (width, scale, blur, theme) apply immediately when you click Save.",
+        "tip": "Click Save to apply theme, width, scale, max height, blur, glow, and model updates immediately.",
     },
 ]
 

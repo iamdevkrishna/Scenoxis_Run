@@ -239,7 +239,7 @@ class _GlowingLogoIcon(QWidget):
         self.update()
 
     def paintEvent(self, event):
-        from core.config import is_dark_mode
+        from core.config import is_dark_mode, get_glow_intensity
 
         dark = is_dark_mode()
         pix = self._pix_dark if dark else self._pix_light
@@ -247,6 +247,8 @@ class _GlowingLogoIcon(QWidget):
         glow_inner = self._glow_dark_inner if dark else self._glow_light_inner
         if pix is None:
             return
+
+        glow_mul = max(0.0, min(1.8, get_glow_intensity() / 100.0))
 
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -258,30 +260,34 @@ class _GlowingLogoIcon(QWidget):
 
         # Smooth, wide feathered radial white glow decaying cleanly inside widget bounds
         rad = w * 0.50
-        glow_col = QColor(255, 255, 255, int(68 + 64 * pulse)) if dark else QColor(40, 80, 160, int(34 + 34 * pulse))
-        rg = QRadialGradient(QPointF(cx, cy), rad)
-        rg.setColorAt(0.00, glow_col)
-        rg.setColorAt(0.28, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), int(glow_col.alpha() * 0.62)))
-        rg.setColorAt(0.55, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), int(glow_col.alpha() * 0.24)))
-        rg.setColorAt(0.80, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), int(glow_col.alpha() * 0.06)))
-        rg.setColorAt(1.00, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), 0))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(rg))
-        p.drawEllipse(QPointF(cx, cy), rad, rad)
+        if glow_mul > 0.01:
+            base_a = (84 + 76 * pulse) if dark else (42 + 38 * pulse)
+            a_top = max(0, min(255, int(base_a * glow_mul)))
+            glow_col = QColor(255, 255, 255, a_top) if dark else QColor(40, 80, 160, a_top)
+            rg = QRadialGradient(QPointF(cx, cy), rad)
+            rg.setColorAt(0.00, glow_col)
+            rg.setColorAt(0.28, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), int(a_top * 0.65)))
+            rg.setColorAt(0.54, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), int(a_top * 0.28)))
+            rg.setColorAt(0.78, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), int(a_top * 0.08)))
+            rg.setColorAt(1.00, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(rg))
+            p.drawEllipse(QPointF(cx, cy), rad, rad)
 
         # Dual soft feathered optical halo passes
-        pad = max(4.0, w * 0.25)
+        pad = max(5.0, w * 0.27)
         logo_rect = QRectF(pad, pad, w - pad * 2, h - pad * 2)
-        if glow_outer is not None:
-            p.save()
-            p.setOpacity(0.32 + 0.28 * pulse)
-            p.drawPixmap(logo_rect.adjusted(-6.0, -6.0, 6.0, 6.0).toRect(), glow_outer)
-            p.restore()
-        if glow_inner is not None:
-            p.save()
-            p.setOpacity(0.45 + 0.32 * pulse)
-            p.drawPixmap(logo_rect.adjusted(-2.8, -2.8, 2.8, 2.8).toRect(), glow_inner)
-            p.restore()
+        if glow_mul > 0.01:
+            if glow_outer is not None:
+                p.save()
+                p.setOpacity(min(1.0, (0.38 + 0.30 * pulse) * glow_mul))
+                p.drawPixmap(logo_rect.adjusted(-7.5, -7.5, 7.5, 7.5).toRect(), glow_outer)
+                p.restore()
+            if glow_inner is not None:
+                p.save()
+                p.setOpacity(min(1.0, (0.52 + 0.34 * pulse) * glow_mul))
+                p.drawPixmap(logo_rect.adjusted(-3.5, -3.5, 3.5, 3.5).toRect(), glow_inner)
+                p.restore()
 
         # Crisp white logo foreground
         p.setOpacity(0.92 + 0.08 * pulse)
@@ -421,9 +427,9 @@ class OverlayWindow(QWidget):
 
         # ── Top row: search icon + search bar + badge ───────────────────
         top_row = QHBoxLayout()
-        left_margin = (CARD_PADDING - 5) if sys.platform == "win32" else CARD_PADDING
+        left_margin = (CARD_PADDING - 7) if sys.platform == "win32" else CARD_PADDING
         top_row.setContentsMargins(left_margin, 0, CARD_PADDING, 0)
-        top_row.setSpacing(4 if sys.platform == "win32" else 6)
+        top_row.setSpacing(3 if sys.platform == "win32" else 6)
 
         # Search icon — Windows gets the animated glowing white Scenoxis logo; macOS keeps search icon
         self._search_icon = _GlowingLogoIcon() if sys.platform == "win32" else _MonoSearchIcon()
@@ -464,7 +470,7 @@ class OverlayWindow(QWidget):
         if hasattr(self, "_search"):
             self._search.apply_ui_scale(scale)
         if hasattr(self, "_search_icon"):
-            base_icon = 36 if sys.platform == "win32" else 22
+            base_icon = 40 if sys.platform == "win32" else 22
             icon_sz = max(18, int(round(base_icon * scale)))
             self._search_icon.setFixedSize(icon_sz, icon_sz)
         qss_path = get_resource_path("ui", "styles.qss")
@@ -486,8 +492,13 @@ class OverlayWindow(QWidget):
 
     def reload_appearance(self):
         """Apply updated width, UI scale, theme, and blur settings live."""
+        from core.config import get_show_intent_badge
         if hasattr(self, "_card"):
             self._card.setFixedWidth(self._get_window_width())
+        if hasattr(self, "_badge") and not get_show_intent_badge():
+            self._badge.hide()
+        if hasattr(self, "_search_icon"):
+            self._search_icon.update()
         self._apply_stylesheet()
         self._apply_acrylic()
         self._position_on_active_monitor()
@@ -1344,6 +1355,10 @@ class OverlayWindow(QWidget):
 
     def _set_badge(self, text: str):
         """Show a monochromatic intent badge (no garish colors)."""
+        from core.config import get_show_intent_badge
+        if not get_show_intent_badge():
+            self._badge.hide()
+            return
         self._badge.setText(text)
         self._badge.setStyleSheet(
             "background: rgba(255,255,255,0.06); "

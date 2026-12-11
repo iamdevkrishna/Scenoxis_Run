@@ -89,6 +89,30 @@ def get_blur_amount() -> int:
     except Exception:
         return 48
 
+def get_glow_intensity() -> int:
+    """Gets configured Windows logo glow intensity percentage (0-180, default 115)."""
+    try:
+        return max(0, min(180, int(get("glow_intensity", 115))))
+    except Exception:
+        return 115
+
+def get_show_splash() -> bool:
+    """Gets whether the Windows startup splash screen should be shown."""
+    val = get("show_splash", True)
+    return True if val is None else bool(val)
+
+def get_show_intent_badge() -> bool:
+    """Gets whether intent badges (CALC, LAUNCH, VISION...) appear in the search bar."""
+    val = get("show_intent_badge", True)
+    return True if val is None else bool(val)
+
+def get_max_panel_height() -> int:
+    """Gets maximum chat/results panel height in pixels (320-760, default 540)."""
+    try:
+        return max(320, min(760, int(get("max_panel_height", 540))))
+    except Exception:
+        return 540
+
 def is_dark_mode() -> bool:
     """Determine if we should use dark mode."""
     theme = get("theme", "system").lower()

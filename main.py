@@ -95,7 +95,8 @@ def main() -> int:
     # ── Windows-only startup splash screen (like DaVinci Resolve) ────────
     splash = None
     splash_start = 0.0
-    if sys.platform == "win32":
+    from core.config import get_show_splash
+    if sys.platform == "win32" and get_show_splash():
         import time
         from ui.splash_screen import ScenoxisSplash
         splash = ScenoxisSplash()

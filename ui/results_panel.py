@@ -1190,11 +1190,13 @@ class ResultsPanel(QWidget):
             self._chat_pane.document().setTextWidth(vp_w)
         doc_h = self._chat_pane.document().size().height()
         fu_h = self._followup_container.height() if self._followup_container.isVisible() else 0
-        max_h = 520
+        from core.config import get_max_panel_height
+        cfg_max_h = get_max_panel_height()
+        max_h = cfg_max_h
         win = self.window()
         if win and win.screen():
             avail_h = win.screen().availableGeometry().height()
-            max_h = min(560, max(320, int(avail_h * 0.58)))
+            max_h = min(cfg_max_h, max(320, int(avail_h * 0.72)))
         target = min(int(math.ceil(doc_h)) + fu_h + 24, max_h)
         self.setFixedHeight(max(target, 100))
         self._chat_pane._reposition_copy_buttons()
