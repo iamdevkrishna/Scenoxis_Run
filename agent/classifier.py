@@ -21,7 +21,14 @@ _MEDIA_PATTERN = re.compile(
 
 # ── Page analysis trigger phrases ───────────────────────────────────────────
 _PAGE_PHRASES = re.compile(
-    r"\b(?:analys[ei]s?|describe|explain|summarise?|summarize|what(?:'s| is|s) (?:on|this|going on)|look at|tell me what)[\s\w]*(?:page|screen|window|tab)?\b",
+    r"\b(?:"
+    r"(?:analys[ei]|analyze|describe|explain|summari[sz]e|read|check|scan|inspect|look at|tell me (?:about|what(?:'s| is) on))"
+    r"\s+(?:[\w']+\s+){0,4}?(?:(?:the|this|my|current|active)\s+(?:web\s+)?page|(?:(?:the|this|my|current|active)\s+)?(?:screen|window|tab|display|monitor))"
+    r"|"
+    r"what(?:'s| is|s)\s+(?:(?:shown|happening|going on|written|displayed)\s+)?on\s+(?:(?:the|this|my|current|active)\s+)?(?:screen|page|window|tab|display|monitor)"
+    r"|"
+    r"(?:capture|screenshot)\s+(?:(?:the|this|my|current|active)\s+)?(?:screen|window|page|tab)"
+    r")\b",
     re.IGNORECASE,
 )
 

@@ -14,7 +14,7 @@ from typing import Optional
 
 from PySide6.QtCore import (
     Qt, QTimer, QPropertyAnimation, QEasingCurve,
-    QPoint, QSize, Property, QObject, Signal, QRect,
+    QPoint, QSize, Property, QObject, Signal, QRect, QRectF,
 )
 from PySide6.QtGui import (
     QColor, QFont, QFontDatabase, QIcon, QPixmap,
@@ -497,6 +497,216 @@ class BorderScanOverlay(QWidget):
 # Results panel
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _iter_child_frames(frame):
+    for child in frame.childFrames():
+        yield child
+        yield from _iter_child_frames(child)
+
+
+class _ChatTextBrowser(QTextBrowser):
+    """QTextBrowser that paints rounded translucent frames behind code-block tables and overlays Copy buttons."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._code_buttons: list[tuple[object, QPushButton]] = []
+        self.verticalScrollBar().valueChanged.connect(self._reposition_copy_buttons)
+        self.horizontalScrollBar().valueChanged.connect(self._reposition_copy_buttons)
+
+    def _is_code_frame(self, frame) -> bool:
+        c = frame.frameFormat().borderBrush().color()
+        return c.red() == 1 and c.green() == 2 and c.blue() == 3 and c.alpha() == 0
+
+    def _extract_code_id(self, frame) -> str:
+        try:
+            block = frame.cellAt(0, 0).firstCursorPosition().block()
+            it = block.begin()
+            while not it.atEnd():
+                for name in it.fragment().charFormat().anchorNames():
+                    if name.startswith("scode_"):
+                        return name[6:]
+                it += 1
+        except Exception:
+            pass
+        return ""
+
+    def setHtml(self, text: str) -> None:
+        super().setHtml(text)
+        self._rebuild_copy_buttons()
+
+    def clear(self) -> None:
+        self._clear_copy_buttons()
+        super().clear()
+
+    def _clear_copy_buttons(self) -> None:
+        for _, btn in self._code_buttons:
+            btn.hide()
+            btn.deleteLater()
+        self._code_buttons.clear()
+
+    def _rebuild_copy_buttons(self) -> None:
+        from core.config import is_dark_mode
+        from ui.math_renderer import get_code_snippet
+
+        self._clear_copy_buttons()
+        dark = is_dark_mode()
+        btn_style = (
+            """
+            QPushButton {
+                background: rgba(255, 255, 255, 16);
+                border: 1px solid rgba(255, 255, 255, 32);
+                border-radius: 6px;
+                color: rgba(255, 255, 255, 200);
+                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
+                font-size: 11px;
+                padding: 2px 9px;
+            }
+            QPushButton:hover {
+                background: rgba(255, 255, 255, 28);
+                color: rgba(255, 255, 255, 245);
+            }
+            QPushButton:pressed {
+                background: rgba(255, 255, 255, 10);
+            }
+            """
+            if dark
+            else """
+            QPushButton {
+                background: rgba(0, 0, 0, 14);
+                border: 1px solid rgba(0, 0, 0, 28);
+                border-radius: 6px;
+                color: rgba(0, 0, 0, 195);
+                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
+                font-size: 11px;
+                padding: 2px 9px;
+            }
+            QPushButton:hover {
+                background: rgba(0, 0, 0, 24);
+                color: rgba(0, 0, 0, 240);
+            }
+            QPushButton:pressed {
+                background: rgba(0, 0, 0, 8);
+            }
+            """
+        )
+
+        for frame in _iter_child_frames(self.document().rootFrame()):
+            if not self._is_code_frame(frame):
+                continue
+            code_id = self._extract_code_id(frame)
+            raw_code = get_code_snippet(code_id)
+            if not raw_code:
+                continue
+
+            btn = QPushButton("Copy", self.viewport())
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.setFixedHeight(22)
+            btn.setStyleSheet(btn_style)
+            btn.adjustSize()
+            btn.clicked.connect(lambda checked=False, code=raw_code, b=btn: self._copy_code(code, b))
+            btn.show()
+            self._code_buttons.append((frame, btn))
+
+        self._reposition_copy_buttons()
+        QTimer.singleShot(15, self._reposition_copy_buttons)
+
+    def _copy_code(self, code: str, btn: QPushButton) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(code)
+        btn.setText("Copied ✓")
+        btn.adjustSize()
+        self._reposition_copy_buttons()
+
+        def _reset():
+            try:
+                if btn in [b for _, b in self._code_buttons]:
+                    btn.setText("Copy")
+                    btn.adjustSize()
+                    self._reposition_copy_buttons()
+            except RuntimeError:
+                pass
+
+        QTimer.singleShot(1500, _reset)
+
+    def _code_card_rect(self, frame, dl) -> QRectF:
+        """Compute the true outer rounded-card rect from the cell's inner blocks."""
+        fmt = frame.format()
+        pad_y = max(12.0, float(fmt.cellPadding())) if hasattr(fmt, "cellPadding") else 14.0
+        pad_x = 16.0
+        min_x = self.document().documentMargin()
+        try:
+            b0 = dl.blockBoundingRect(frame.cellAt(0, 0).firstCursorPosition().block())
+            b1 = dl.blockBoundingRect(frame.cellAt(frame.rows() - 1, frame.columns() - 1).lastCursorPosition().block())
+            if b0.isValid() and b1.isValid():
+                left = max(min_x, b0.left() - pad_x)
+                right = b0.right() + pad_x
+                return QRectF(
+                    left,
+                    b0.top() - pad_y,
+                    max(20.0, right - left),
+                    (b1.bottom() - b0.top()) + pad_y * 2.0,
+                )
+        except Exception:
+            pass
+        return dl.frameBoundingRect(frame)
+
+    def _reposition_copy_buttons(self) -> None:
+        if not self._code_buttons:
+            return
+        dl = self.document().documentLayout()
+        sx = self.horizontalScrollBar().value()
+        sy = self.verticalScrollBar().value()
+        vp_h = self.viewport().height()
+
+        for frame, btn in self._code_buttons:
+            rect = self._code_card_rect(frame, dl)
+            if not rect.isValid() or rect.width() <= 0:
+                btn.hide()
+                continue
+            bx = int(rect.right() - btn.width() - 12 - sx)
+            by = int(rect.top() + 10 - sy)
+            if by + btn.height() < 0 or by > vp_h:
+                btn.hide()
+            else:
+                btn.move(max(0, bx), by)
+                btn.show()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._reposition_copy_buttons()
+
+    def paintEvent(self, event):
+        from core.config import is_dark_mode
+
+        dark = is_dark_mode()
+        doc = self.document()
+        dl = doc.documentLayout()
+        sx = self.horizontalScrollBar().value()
+        sy = self.verticalScrollBar().value()
+
+        painter = QPainter(self.viewport())
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(-sx, -sy)
+
+        bg_color = QColor(255, 255, 255, 11) if dark else QColor(0, 0, 0, 10)
+        bd_color = QColor(255, 255, 255, 28) if dark else QColor(0, 0, 0, 28)
+
+        for frame in _iter_child_frames(doc.rootFrame()):
+            if self._is_code_frame(frame):
+                rect = self._code_card_rect(frame, dl)
+                if rect.isValid() and rect.width() > 0 and rect.height() > 0:
+                    r = rect.adjusted(0.6, 0.6, -0.6, -0.6)
+                    painter.setPen(QPen(bd_color, 0.9))
+                    painter.setBrush(bg_color)
+                    painter.drawRoundedRect(r, 10.0, 10.0)
+        painter.end()
+
+        super().paintEvent(event)
+
+
 class ResultsPanel(QWidget):
     yt_format_selected = Signal(str, str, str)  # url, format_id, folder_path
     app_selected       = Signal(str)
@@ -553,7 +763,7 @@ class ResultsPanel(QWidget):
         chat_layout.setContentsMargins(0, 0, 0, 0)
         chat_layout.setSpacing(0)
 
-        self._chat_pane = QTextBrowser()
+        self._chat_pane = _ChatTextBrowser()
         self._chat_pane.setObjectName("ChatPane")
         self._chat_pane.setOpenExternalLinks(True)
         self._chat_pane.setReadOnly(True)
@@ -842,37 +1052,51 @@ class ResultsPanel(QWidget):
         self._adjust_list_height()
 
     def _show_chat(self, item: ResultItem):
+        from core.config import is_dark_mode
+        dark = is_dark_mode()
+
         html = item.html
         if not html and item.raw_text:
             try:
-                import markdown
-                html = markdown.markdown(
-                    item.raw_text,
-                    extensions=["fenced_code", "tables", "nl2br"],
-                )
+                from ui.math_renderer import render_markdown_with_math
+                html = render_markdown_with_math(item.raw_text, dark_mode=dark)
             except Exception:
                 html = f"<pre>{item.raw_text}</pre>"
 
+        fg_main = "rgba(255,255,255,0.88)" if dark else "rgba(0,0,0,0.88)"
+        fg_strong = "rgba(255,255,255,0.95)" if dark else "rgba(0,0,0,0.95)"
+        fg_heading = "rgba(255,255,255,0.92)" if dark else "rgba(0,0,0,0.92)"
+        fg_link = "rgba(255,255,255,0.70)" if dark else "rgba(0,0,0,0.70)"
+        fg_quote = "rgba(255,255,255,0.7)" if dark else "rgba(0,0,0,0.65)"
+        bg_code = "rgba(255,255,255,0.05)" if dark else "rgba(0,0,0,0.05)"
+        bg_pre = "rgba(255,255,255,0.03)" if dark else "rgba(0,0,0,0.03)"
+        bd_subtle = "rgba(255,255,255,0.08)" if dark else "rgba(0,0,0,0.10)"
+        bd_quote = "rgba(255,255,255,0.2)" if dark else "rgba(0,0,0,0.2)"
+
         styled = f"""
         <style>
-          body {{ color: rgba(255,255,255,0.88);
+          body {{ color: {fg_main};
                  font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
-                 font-size: 13px; line-height: 1.6; margin: 0; padding: 0;
+                 font-size: 13px; line-height: 1.6; margin: 0; padding: 0 0 10px 0;
                  word-wrap: break-word; word-break: break-word; }}
-          code {{ background: rgba(255,255,255,0.05); border-radius: 3px;
+          code {{ background: {bg_code}; border-radius: 3px;
                  padding: 1px 4px; font-size: 12px;
                  font-family: 'Cascadia Code', 'Consolas', monospace; }}
-          pre  {{ background: rgba(255,255,255,0.03); border-radius: 6px;
+          pre  {{ background: {bg_pre}; border-radius: 6px;
                  padding: 10px 14px; overflow-x: auto;
-                 border: 1px solid rgba(255,255,255,0.05); }}
+                 border: 1px solid {bd_subtle}; }}
           p    {{ background: transparent; margin: 3px 0; }}
-          a    {{ color: rgba(255,255,255,0.70); text-decoration: underline; }}
-          strong {{ color: rgba(255,255,255,0.95); }}
-          h1,h2,h3 {{ color: rgba(255,255,255,0.92); margin: 8px 0 4px;
+          a    {{ color: {fg_link}; text-decoration: underline; }}
+          strong {{ color: {fg_strong}; }}
+          h1,h2,h3 {{ color: {fg_heading}; margin: 8px 0 4px;
                       font-weight: 500; }}
           ul,ol {{ margin: 4px 0; padding-left: 18px; }}
           li   {{ margin: 1px 0; }}
-          blockquote {{ margin: 4px 0 12px 10px; padding-left: 12px; border-left: 3px solid rgba(255,255,255,0.2); color: rgba(255,255,255,0.7); font-style: italic; }}
+          table {{ border-collapse: collapse; margin: 6px 0; }}
+          th, td {{ padding: 4px 10px 4px 4px; border-bottom: 1px solid {bd_subtle}; text-align: left; vertical-align: top; }}
+          table.code-card {{ border-collapse: separate; margin: 10px 0 14px 0; }}
+          td.code-cell {{ padding: 14px 16px; border: none; border-bottom: none; }}
+          blockquote {{ margin: 4px 0 12px 10px; padding-left: 12px; border-left: 3px solid {bd_quote}; color: {fg_quote}; font-style: italic; }}
         </style>
         {html}
         """
@@ -954,9 +1178,19 @@ class ResultsPanel(QWidget):
         self.setFixedHeight(target)
 
     def _adjust_chat_height(self):
+        vp_w = self._chat_pane.viewport().width()
+        if vp_w > 100:
+            self._chat_pane.document().setTextWidth(vp_w)
         doc_h = self._chat_pane.document().size().height()
-        target = min(int(doc_h) + 60, 400)
+        fu_h = self._followup_container.height() if self._followup_container.isVisible() else 0
+        max_h = 520
+        win = self.window()
+        if win and win.screen():
+            avail_h = win.screen().availableGeometry().height()
+            max_h = min(560, max(320, int(avail_h * 0.58)))
+        target = min(int(math.ceil(doc_h)) + fu_h + 24, max_h)
         self.setFixedHeight(max(target, 100))
+        self._chat_pane._reposition_copy_buttons()
         self.chat_height_changed.emit()
 
     def _scroll_chat_to_bottom(self):

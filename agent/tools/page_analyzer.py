@@ -125,16 +125,21 @@ def _call_groq_vision(image_bytes: bytes, prompt: str) -> str:
 
         import yaml, pathlib
         prompt_file = pathlib.Path("prompts/vision_analysis.yaml")
+        if not prompt_file.exists():
+            from core.config import get_resource_path
+            prompt_file = pathlib.Path(get_resource_path("prompts", "vision_analysis.yaml"))
         system_prompt = "Describe what is shown on the screen in detail."
+        max_tokens = 4096
         if prompt_file.exists():
-            data = yaml.safe_load(prompt_file.read_text(encoding="utf-8"))
+            data = yaml.safe_load(prompt_file.read_text(encoding="utf-8")) or {}
             system_prompt = data.get("system_prompt", system_prompt)
+            max_tokens = data.get("max_tokens", max_tokens)
             
         import datetime
         current_time_str = datetime.datetime.now().strftime("%A, %B %d, %Y %I:%M %p")
         system_prompt += f"\n\nCurrent system time: {current_time_str}"
 
-        client = Groq(api_key=api_key, timeout=15.0, max_retries=0)
+        client = Groq(api_key=api_key, timeout=60.0, max_retries=1)
         b64 = base64.b64encode(image_bytes).decode("utf-8")
         response = client.chat.completions.create(
             model=get_vision_model(),
@@ -151,7 +156,7 @@ def _call_groq_vision(image_bytes: bytes, prompt: str) -> str:
                     ],
                 },
             ],
-            max_tokens=4096,
+            max_tokens=max_tokens,
         )
         return response.choices[0].message.content or "No description returned."
 

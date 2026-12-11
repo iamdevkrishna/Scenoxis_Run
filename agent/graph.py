@@ -45,6 +45,9 @@ _prompt_cache: dict[str, tuple[float, dict]] = {}   # path → (mtime, data)
 
 def _load_prompt(filename: str) -> dict:
     path = pathlib.Path("prompts") / filename
+    if not path.exists():
+        from core.config import get_resource_path
+        path = pathlib.Path(get_resource_path("prompts", filename))
     cache_key = str(path)
     try:
         mtime = path.stat().st_mtime
@@ -78,10 +81,10 @@ def _get_llm() -> ChatGroq:
         _llm = ChatGroq(
             model=get_llm_model(),
             temperature=prompt_cfg.get("temperature", 0.4),
-            max_tokens=prompt_cfg.get("max_tokens", 1024),
+            max_tokens=prompt_cfg.get("max_tokens", 4500),
             api_key=get_api_key("GROQ"),
-            timeout=15.0,
-            max_retries=0,
+            timeout=60.0,
+            max_retries=1,
         )
     return _llm
 
@@ -162,6 +165,70 @@ def node_retrieve_memory(state: AgentState) -> AgentState:
     return {**state, "memory_context": context + session, "is_thinking": True}
 
 
+def _extract_text_content(content: Any) -> str:
+    """Normalize AIMessage content (str or list of content blocks) to a string."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and "text" in block:
+                parts.append(block["text"])
+        return "".join(parts)
+    return str(content or "")
+
+
+def _is_length_truncated(resp: AIMessage) -> bool:
+    """Return True if the LLM stopped because it hit the max_tokens limit."""
+    meta = getattr(resp, "response_metadata", None) or {}
+    finish = meta.get("finish_reason") or meta.get("stop_reason") or ""
+    return str(finish).lower() == "length"
+
+
+def _complete_if_truncated(
+    system_content: str,
+    conversation_msgs: list,
+    response: AIMessage,
+    max_continuations: int = 1,
+) -> AIMessage:
+    """Automatically continue generation if the model stopped due to token limit."""
+    accumulated = _extract_text_content(response.content)
+    if not _is_length_truncated(response) or not accumulated.strip():
+        return response
+
+    last_meta = getattr(response, "response_metadata", None) or {}
+    llm_plain = _get_llm()
+    for step in range(max_continuations):
+        log.info("Response hit length limit; requesting continuation (%d/%d)", step + 1, max_continuations)
+        cont_messages = (
+            [SystemMessage(content=system_content)]
+            + conversation_msgs
+            + [
+                AIMessage(content=accumulated),
+                HumanMessage(
+                    content="Continue seamlessly from the exact character where you stopped. Do not repeat anything already written."
+                ),
+            ]
+        )
+        try:
+            cont = llm_plain.invoke(cont_messages)
+        except Exception as exc:
+            log.warning("Continuation call failed: %s", exc)
+            break
+
+        cont_text = _extract_text_content(cont.content)
+        if not cont_text:
+            break
+        accumulated += cont_text
+        last_meta = getattr(cont, "response_metadata", None) or last_meta
+        if not _is_length_truncated(cont):
+            break
+
+    return AIMessage(content=accumulated, response_metadata=last_meta)
+
+
 def node_groq_chat(state: AgentState) -> AgentState:
     """
     Send messages to Groq. If the model issues a tool call (web_search),
@@ -205,11 +272,10 @@ def node_groq_chat(state: AgentState) -> AgentState:
         messages.append(AIMessage(content=friendly_err))
         return {**state, "result": friendly_err, "messages": messages, "is_thinking": False}
 
-    # Append the model's response to the running history
-    messages = messages + [response]
-
     # Check if the model wants to call a tool
     if hasattr(response, "tool_calls") and response.tool_calls:
+        # Append the model's tool-call message to the running history
+        messages = messages + [response]
         tool_call = response.tool_calls[0]
         tool_name = tool_call["name"]
         tool_args = tool_call["args"]
@@ -248,8 +314,9 @@ def node_groq_chat(state: AgentState) -> AgentState:
         full_messages2 = [SystemMessage(content=system_content)] + messages
         try:
             final_response = _get_llm().invoke(full_messages2)
+            final_response = _complete_if_truncated(system_content, messages, final_response)
             messages = messages + [final_response]
-            result_text = final_response.content or ""
+            result_text = _extract_text_content(final_response.content)
         except Exception as exc:
             log.error("Groq post-tool call failed: %s", exc)
             err_str = str(exc)
@@ -267,8 +334,10 @@ def node_groq_chat(state: AgentState) -> AgentState:
             "is_thinking":    False,
         }
 
-    # No tool call — direct answer
-    result_text = response.content or ""
+    # No tool call — direct answer (auto-continue if length-truncated)
+    response = _complete_if_truncated(system_content, messages, response)
+    messages = messages + [response]
+    result_text = _extract_text_content(response.content)
     return {
         **state,
         "result":      result_text,

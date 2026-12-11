@@ -37,7 +37,7 @@ from agent.classifier import classify_for_live_preview
 
 log = logging.getLogger(__name__)
 
-WINDOW_WIDTH  = 560
+WINDOW_WIDTH  = 600
 CARD_PADDING  = 12
 CARD_RADIUS   = 8  # Match Windows 11 native DWM corner radius
 ANIM_DURATION = 180
@@ -1237,18 +1237,22 @@ class OverlayWindow(QWidget):
 
     def _format_chat_history_html(self, msgs: list) -> str:
         from langchain_core.messages import HumanMessage, AIMessage
-        import markdown
-        
+        from core.config import is_dark_mode
+        from ui.math_renderer import render_markdown_with_math
+
+        dark = is_dark_mode()
+        label_color = "rgba(255,255,255,0.5)" if dark else "rgba(0,0,0,0.5)"
+
         display_msgs = [m for m in msgs if isinstance(m, (HumanMessage, AIMessage))]
         display_msgs = display_msgs[-10:]
         
         formatted = []
         for m in display_msgs:
             if isinstance(m, HumanMessage):
-                html_content = markdown.markdown(m.content, extensions=["fenced_code", "tables", "nl2br"])
+                html_content = render_markdown_with_math(m.content, dark_mode=dark)
                 bubble = f'''
                 <div style="margin: 8px 0; margin-left: 40px; text-align: right;">
-                    <div style="color: rgba(255,255,255,0.5); font-size: 11px; margin: 0; padding: 0;">You</div>
+                    <div style="color: {label_color}; font-size: 11px; margin: 0; padding: 0;">You</div>
                     {html_content}
                 </div>
                 '''
@@ -1272,10 +1276,10 @@ class OverlayWindow(QWidget):
                 if content.startswith("[Vision Analysis of User's Screen]:\n"):
                     content = content.replace("[Vision Analysis of User's Screen]:\n", "*(Analyzed screen)*\n\n", 1)
                 
-                html_content = markdown.markdown(content, extensions=["fenced_code", "tables", "nl2br"])
+                html_content = render_markdown_with_math(content, dark_mode=dark)
                 bubble = f'''
-                <div style="margin: 8px 0; margin-right: 40px; text-align: left;">
-                    <div style="color: rgba(255,255,255,0.5); font-size: 11px; margin: 0; padding: 0;">Scenoxis</div>
+                <div style="margin: 8px 0; margin-right: 20px; text-align: left;">
+                    <div style="color: {label_color}; font-size: 11px; margin: 0; padding: 0;">Scenoxis</div>
                     {html_content}
                 </div>
                 '''

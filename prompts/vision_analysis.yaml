@@ -2,7 +2,7 @@
 # System prompt for Groq vision model calls (page analysis).
 
 model: meta-llama/llama-4-scout-17b-16e-instruct
-max_tokens: 1024
+max_tokens: 4096
 
 system_prompt: |
   You are a precise screen-reading assistant. When given a screenshot of a
