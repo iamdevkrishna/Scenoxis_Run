@@ -217,10 +217,12 @@ class OverlayWindow(QWidget):
 
     def _setup_window(self):
         if sys.platform == "darwin":
+            # Use Window (not Tool) so Cocoa activates the window and SearchBar accepts typing.
+            # LSUIElement=true in Info.plist keeps the app out of the Dock.
             self.setWindowFlags(
                 Qt.WindowType.FramelessWindowHint |
                 Qt.WindowType.WindowStaysOnTopHint |
-                Qt.WindowType.Tool
+                Qt.WindowType.Window
             )
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         else:
@@ -402,11 +404,22 @@ class OverlayWindow(QWidget):
         self._active_tab_url = bt.get_active_browser_url()
 
         if sys.platform == "darwin":
+            import time
+            from core.macos.blur import activate_app
+            self._disable_deactivate_until = time.time() + 0.50
+            activate_app()
             self.show()
+            QTimer.singleShot(50, lambda: (
+                activate_app(),
+                self.raise_(),
+                self.activateWindow(),
+                self._search.setFocus(),
+            ))
         self.raise_()
         self.activateWindow()
         self._search.setFocus()
         self._search.selectAll()
+        self.update()
 
         # Fix Windows 11 DWM initial missing blur bug:
         # If we resize the window simultaneously while moving it on-screen, DWM still ignores it.
@@ -545,23 +558,25 @@ class OverlayWindow(QWidget):
             from PySide6.QtGui import QLinearGradient, QBrush, QPainterPath, QPen, QColor, QPainter
             from core.config import is_dark_mode
             w, h = self.width(), self.height()
-            r = CARD_RADIUS
+            r = 12.0 if sys.platform == "darwin" else CARD_RADIUS
 
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
             dark = is_dark_mode()
 
-            # We don't clip the path anymore! 
-            # Windows 11 DWM native corner rounding (DWMWCP_ROUND) will smoothly clip the window.
-            # We just paint the full rect.
+            if sys.platform == "darwin":
+                clip_path = QPainterPath()
+                clip_path.addRoundedRect(0, 0, w, h, 12.0, 12.0)
+                painter.setClipPath(clip_path)
 
             # ── Layer 1: Semi-transparent background ──────────────────────────────
-            # Pure black at 110 opacity allows for a very dark tint WITHOUT masking the blur!
             if dark:
-                painter.fillRect(self.rect(), QColor(0, 0, 0, 110))
+                bg_alpha = 205 if sys.platform == "darwin" else 110
+                painter.fillRect(self.rect(), QColor(18, 20, 24, bg_alpha) if sys.platform == "darwin" else QColor(0, 0, 0, bg_alpha))
             else:
-                painter.fillRect(self.rect(), QColor(245, 245, 245, 140))
+                bg_alpha = 220 if sys.platform == "darwin" else 140
+                painter.fillRect(self.rect(), QColor(245, 245, 248, bg_alpha))
 
             # ── Layer 2: Glossy top reflection (Spotlight signature) ───────────────
             gloss = QLinearGradient(0, 0, 0, 60)

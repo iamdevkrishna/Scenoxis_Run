@@ -17,7 +17,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAccessibilityUsageDescription</key>
-    <string>Scenoxis Run needs Accessibility access to listen globally for Option+Space.</string>
+    <string>Scenoxis Run uses Accessibility features when assisting with active app interactions.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>Scenoxis Run captures your screen when you ask it to analyze the current page or window.</string>
     <key>NSAppleEventsUsageDescription</key>

@@ -119,9 +119,14 @@ def main() -> int:
     # The hotkey callback is called on the native pump thread; it emits
     # window.toggle_visibility (a Qt signal) which is delivered safe
     # on the main thread via the event loop.
-    hotkey_label = "Option+Space" if sys.platform == "darwin" else "Alt+Space"
-    registered = hotkey.register(window.hotkey_callback)
-    if not registered:
+    hotkey_registered = hotkey.register(window.hotkey_callback)
+    if sys.platform == "darwin":
+        from core.macos.hotkey import get_hotkey_label
+        hotkey_label = get_hotkey_label()
+    else:
+        hotkey_label = "Alt+Space"
+
+    if not hotkey_registered:
         log.warning("Failed to register %s hotkey (check permissions/conflicts)", hotkey_label)
     else:
         log.info("%s hotkey registered — press to open Scenoxis Run", hotkey_label)
@@ -183,6 +188,7 @@ def main() -> int:
             s.exec()
             window._apply_stylesheet()
             window._apply_acrylic()
+            window.show_overlay()
 
     QTimer.singleShot(350, _maybe_first_run_setup)
 

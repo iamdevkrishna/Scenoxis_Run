@@ -1,7 +1,9 @@
 """
 core/macos/blur.py
-Native macOS frosted-glass blur (NSVisualEffectView) + floating window behavior
-across all Spaces and fullscreen apps.
+Configures the macOS NSWindow for Scenoxis Run without adding any AppKit subview
+on top of Qt's QNSView (adding NSVisualEffectView as a subview of QNSView covers
+Qt's widgets). Uses WindowServer background blur via CoreGraphics when available,
+alongside Qt's own translucent rounded card in paintEvent.
 """
 from __future__ import annotations
 
@@ -12,13 +14,13 @@ log = logging.getLogger(__name__)
 
 
 def apply_blur(win_id: int, dark_mode: bool = True) -> bool:
-    """Attach an NSVisualEffectView behind Qt's translucent surface."""
+    """Configure floating NSWindow behavior and compositor background blur on macOS."""
     if sys.platform != "darwin":
         return False
     try:
         import ctypes
-        import objc
         import AppKit
+        import objc
 
         ns_view = objc.objc_object(c_void_p=ctypes.c_void_p(int(win_id)))
         ns_window = ns_view.window()
@@ -32,52 +34,51 @@ def apply_blur(win_id: int, dark_mode: bool = True) -> bool:
         ns_window.setCollectionBehavior_(
             AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
             | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
-            | AppKit.NSWindowCollectionBehaviorTransient
+            | AppKit.NSWindowCollectionBehaviorMoveToActiveSpace
         )
 
+        # Clean up any previously attached NSVisualEffectView if present
         content_view = ns_window.contentView()
-        if content_view is None:
-            return False
+        if content_view is not None:
+            for sub in list(content_view.subviews()):
+                if isinstance(sub, AppKit.NSVisualEffectView):
+                    sub.removeFromSuperview()
 
-        # Avoid stacking duplicate visual effect views on theme reload
-        effect_view = None
-        for sub in content_view.subviews():
-            if isinstance(sub, AppKit.NSVisualEffectView):
-                effect_view = sub
-                break
+        # Request WindowServer compositor blur directly on the NSWindow (no subview overlay)
+        try:
+            cg = ctypes.cdll.LoadLibrary(
+                "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+            )
+            cg.CGSMainConnectionID.restype = ctypes.c_uint32
+            cg.CGSSetWindowBackgroundBlurRadius.argtypes = [
+                ctypes.c_uint32,
+                ctypes.c_uint32,
+                ctypes.c_int,
+            ]
+            cg.CGSSetWindowBackgroundBlurRadius.restype = ctypes.c_int32
+            cid = cg.CGSMainConnectionID()
+            wid = int(ns_window.windowNumber())
+            if wid > 0:
+                cg.CGSSetWindowBackgroundBlurRadius(cid, wid, 28)
+        except Exception as exc:
+            log.debug("CGSSetWindowBackgroundBlurRadius unavailable: %s", exc)
 
-        if effect_view is None:
-            effect_view = AppKit.NSVisualEffectView.alloc().initWithFrame_(
-                content_view.bounds()
-            )
-            effect_view.setAutoresizingMask_(
-                AppKit.NSViewWidthSizable | AppKit.NSViewHeightSizable
-            )
-            effect_view.setWantsLayer_(True)
-            effect_view.layer().setCornerRadius_(10.0)
-            effect_view.layer().setMasksToBounds_(True)
-            content_view.addSubview_positioned_relativeTo_(
-                effect_view, AppKit.NSWindowBelow, None
-            )
-
-        material = getattr(
-            AppKit,
-            "NSVisualEffectMaterialHUDWindow",
-            AppKit.NSVisualEffectMaterialPopover,
-        )
-        effect_view.setMaterial_(material)
-        effect_view.setBlendingMode_(AppKit.NSVisualEffectBlendingModeBehindWindow)
-        effect_view.setState_(AppKit.NSVisualEffectStateActive)
-        appearance_name = (
-            AppKit.NSAppearanceNameVibrantDark
-            if dark_mode
-            else AppKit.NSAppearanceNameVibrantLight
-        )
-        effect_view.setAppearance_(AppKit.NSAppearance.appearanceNamed_(appearance_name))
         return True
     except Exception as exc:
-        log.debug("macOS NSVisualEffectView setup failed: %s", exc)
+        log.debug("macOS window configuration failed: %s", exc)
         return False
+
+
+def activate_app() -> None:
+    """Bring the LSUIElement Qt app to the foreground so SearchBar receives keyboard input."""
+    if sys.platform != "darwin":
+        return
+    try:
+        import AppKit
+        app = AppKit.NSApplication.sharedApplication()
+        app.activateIgnoringOtherApps_(True)
+    except Exception as exc:
+        log.debug("activateIgnoringOtherApps failed: %s", exc)
 
 
 def remove_blur(win_id: int) -> None:
