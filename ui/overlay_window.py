@@ -11,18 +11,19 @@ Design:
   - All LLM calls dispatched to a QThread worker; UI updates arrive via Qt signals
 """
 import logging
+import math
 import subprocess
 import sys
 from typing import Optional
 
 from PySide6.QtCore import (
     Qt, QThread, Signal, QObject, QTimer, QPropertyAnimation,
-    QEasingCurve, QPoint, QSize, QRect,
+    QEasingCurve, QPoint, QPointF, QSize, QRect, QRectF,
 )
 from PySide6.QtGui import (
     QColor, QPainter, QPainterPath, QFont, QFontDatabase,
     QScreen, QGuiApplication, QKeyEvent, QCursor,
-    QPen, QBrush,
+    QPen, QBrush, QPixmap, QImage, QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
@@ -182,6 +183,100 @@ class _MonoSearchIcon(QWidget):
         p.end()
 
 
+class _GlowingLogoIcon(QWidget):
+    """Windows-only glowing animated white Scenoxis logo on the left of the search bar."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(26, 26)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self._phase = 0.0
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._pix_dark: Optional[QPixmap] = None
+        self._pix_light: Optional[QPixmap] = None
+        self._glow_dark: Optional[QPixmap] = None
+        self._glow_light: Optional[QPixmap] = None
+        self._load_pixmaps()
+
+    def _load_pixmaps(self):
+        from core.config import get_resource_path
+        path = get_resource_path("assets", "logo_white.png")
+        img = QImage(path)
+        if not img.isNull():
+            self._pix_dark = QPixmap.fromImage(img)
+            self._glow_dark = (
+                self._pix_dark.scaled(12, 12, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                .scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            )
+            # Create dark silhouette for light mode
+            inv = img.copy()
+            for y in range(inv.height()):
+                for x in range(inv.width()):
+                    c = inv.pixelColor(x, y)
+                    if c.alpha() > 0:
+                        inv.setPixelColor(x, y, QColor(20, 22, 28, c.alpha()))
+            self._pix_light = QPixmap.fromImage(inv)
+            self._glow_light = (
+                self._pix_light.scaled(12, 12, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                .scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            )
+
+    def start_animation(self):
+        if not self._timer.isActive():
+            self._timer.start(30)
+
+    def stop_animation(self):
+        self._timer.stop()
+
+    def _tick(self):
+        self._phase = (self._phase + 0.08) % (math.pi * 2.0)
+        self.update()
+
+    def paintEvent(self, event):
+        from core.config import is_dark_mode
+        from PySide6.QtCore import QPointF, QRectF
+        from PySide6.QtGui import QRadialGradient
+
+        dark = is_dark_mode()
+        pix = self._pix_dark if dark else self._pix_light
+        glow_pix = self._glow_dark if dark else self._glow_light
+        if pix is None:
+            return
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+
+        w, h = float(self.width()), float(self.height())
+        cx, cy = w * 0.5, h * 0.5
+        pulse = 0.5 + 0.5 * math.sin(self._phase)
+
+        # Animated radial white glow behind the logo
+        glow_col = QColor(255, 255, 255, int(45 + 55 * pulse)) if dark else QColor(40, 80, 160, int(25 + 30 * pulse))
+        rg = QRadialGradient(QPointF(cx, cy), w * 0.54)
+        rg.setColorAt(0.0, glow_col)
+        rg.setColorAt(0.6, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), glow_col.alpha() // 3))
+        rg.setColorAt(1.0, QColor(glow_col.red(), glow_col.green(), glow_col.blue(), 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(rg))
+        p.drawEllipse(QPointF(cx, cy), w * 0.54, h * 0.54)
+
+        # Soft blurred halo pass (no sharp duplicate stroke)
+        pad = max(2.0, w * 0.14)
+        logo_rect = QRectF(pad, pad, w - pad * 2, h - pad * 2)
+        if glow_pix is not None:
+            p.save()
+            p.setOpacity(0.45 + 0.35 * pulse)
+            p.drawPixmap(logo_rect.adjusted(-2.5, -2.5, 2.5, 2.5).toRect(), glow_pix)
+            p.restore()
+
+        # Crisp white logo foreground
+        p.setOpacity(0.90 + 0.10 * pulse)
+        p.drawPixmap(logo_rect.toRect(), pix)
+        p.end()
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Overlay window
 # ─────────────────────────────────────────────────────────────────────────────
@@ -317,8 +412,8 @@ class OverlayWindow(QWidget):
         top_row.setContentsMargins(CARD_PADDING, 0, CARD_PADDING, 0)
         top_row.setSpacing(6)
 
-        # Search icon — monochrome QPainter-drawn magnifying glass
-        self._search_icon = _MonoSearchIcon()
+        # Search icon — Windows gets the animated glowing white Scenoxis logo; macOS keeps search icon
+        self._search_icon = _GlowingLogoIcon() if sys.platform == "win32" else _MonoSearchIcon()
         top_row.addWidget(self._search_icon, alignment=Qt.AlignmentFlag.AlignVCenter)
 
         self._search = SearchBar()
@@ -356,7 +451,8 @@ class OverlayWindow(QWidget):
         if hasattr(self, "_search"):
             self._search.apply_ui_scale(scale)
         if hasattr(self, "_search_icon"):
-            icon_sz = max(18, int(round(22 * scale)))
+            base_icon = 26 if sys.platform == "win32" else 22
+            icon_sz = max(18, int(round(base_icon * scale)))
             self._search_icon.setFixedSize(icon_sz, icon_sz)
         qss_path = get_resource_path("ui", "styles.qss")
         try:
@@ -448,6 +544,8 @@ class OverlayWindow(QWidget):
         self.activateWindow()
         self._search.setFocus()
         self._search.selectAll()
+        if hasattr(self._search_icon, "start_animation"):
+            self._search_icon.start_animation()
         self.update()
 
         # Fix Windows 11 DWM initial missing blur bug:
@@ -467,6 +565,8 @@ class OverlayWindow(QWidget):
             return
         self._is_active = False
         self._hiding = False
+        if hasattr(self._search_icon, "stop_animation"):
+            self._search_icon.stop_animation()
 
         if sys.platform == "darwin":
             self.hide()

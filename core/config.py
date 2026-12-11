@@ -66,7 +66,7 @@ def get_llm_model() -> str:
 
 def get_vision_model() -> str:
     """Gets the vision model from saved config, env, or default."""
-    return get("VISION_MODEL", "") or os.environ.get("VISION_MODEL") or "meta-llama/llama-4-scout-17b-16e-instruct"
+    return get("VISION_MODEL", "") or os.environ.get("VISION_MODEL") or "qwen/qwen3.8-27b"
 
 def get_window_width() -> int:
     """Gets configured overlay width in pixels (default 600)."""

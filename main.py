@@ -92,6 +92,17 @@ def main() -> int:
     except Exception:
         pass
 
+    # ── Windows-only startup splash screen (like DaVinci Resolve) ────────
+    splash = None
+    splash_start = 0.0
+    if sys.platform == "win32":
+        import time
+        from ui.splash_screen import ScenoxisSplash
+        splash = ScenoxisSplash()
+        splash.show()
+        splash_start = time.monotonic()
+        app.processEvents()
+
     # ── Create overlay (hidden) ───────────────────────────────────────────
     # We cannot use dummy_parent because it breaks PySide6 WA_TranslucentBackground
     window = OverlayWindow()
@@ -104,10 +115,14 @@ def main() -> int:
     log.info("Overlay window created")
 
     # ── App index scan (background thread) ───────────────────────────────
+    if splash:
+        splash.set_status("Indexing installed applications...")
     idx_thread = threading.Thread(target=_build_app_index, daemon=True, name="AppIndex")
     idx_thread.start()
 
     # ── Warm up memory models (background thread) ─────────────────────────
+    if splash:
+        splash.set_status("Warming up semantic memory...")
     mem_thread = threading.Thread(target=_warm_memory_model, daemon=True, name="MemoryWarmup")
     mem_thread.start()
 
@@ -188,15 +203,33 @@ def main() -> int:
             window.reload_appearance()
             window.show_overlay()
 
-    QTimer.singleShot(350, _maybe_first_run_setup)
-
-    # ── Optional: show window once on first launch ────────────────────────
+    # ── Startup splash coordination & ready check ─────────────────────────
     def _check_ready_and_show():
-        if mem_thread.is_alive():
-            # Still warming up, check again in 100ms
-            QTimer.singleShot(100, _check_ready_and_show)
-        else:
+        if splash is not None:
+            import time
+            elapsed = time.monotonic() - splash_start
+            still_loading = idx_thread.is_alive() or mem_thread.is_alive()
+            if idx_thread.is_alive():
+                splash.set_status("Indexing applications...")
+            elif mem_thread.is_alive():
+                splash.set_status("Loading memory & AI engine...")
+            else:
+                splash.set_status("Ready  •  Press Alt+Space anytime")
+
+            # Show splash for at least 1.8s (up to 6.0s if background warmup runs longer)
+            if (still_loading and elapsed < 6.0) or elapsed < 1.8:
+                QTimer.singleShot(100, _check_ready_and_show)
+                return
+
             log.info("Initialization complete")
+            splash.finished.connect(_maybe_first_run_setup)
+            splash.fade_out_and_close()
+        else:
+            if mem_thread.is_alive():
+                QTimer.singleShot(100, _check_ready_and_show)
+            else:
+                log.info("Initialization complete")
+                QTimer.singleShot(150, _maybe_first_run_setup)
 
     _check_ready_and_show()
 

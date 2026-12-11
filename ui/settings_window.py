@@ -94,8 +94,7 @@ class SettingsWindow(QDialog):
         self.vision_model_combo = QComboBox()
         self.vision_model_combo.setEditable(True)
         self.vision_model_combo.addItems([
-            "meta-llama/llama-4-scout-17b-16e-instruct",
-            "meta-llama/llama-4-maverick-17b-128e-instruct",
+            "qwen/qwen3.8-27b",
         ])
         models_layout.addRow("Vision Model:", self.vision_model_combo)
 

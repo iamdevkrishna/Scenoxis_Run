@@ -30,7 +30,8 @@ def _make_icns(png_path: Path, out_icns: Path) -> Path | None:
         shutil.rmtree(iconset)
     iconset.mkdir(parents=True, exist_ok=True)
 
-    sizes = [16, 32, 64, 128, 256, 512]
+    # Valid Apple iconutil sizes ONLY (64x64 is invalid in .iconset and causes iconutil to fail!)
+    sizes = [16, 32, 128, 256, 512]
     try:
         for sz in sizes:
             subprocess.run(
@@ -139,6 +140,13 @@ def main() -> int:
         return 1
 
     _merge_info_plist(APP_BUNDLE, ROOT / "macos" / "Info.plist")
+
+    if icns_path and icns_path.exists():
+        res_dir = APP_BUNDLE / "Contents" / "Resources"
+        res_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(icns_path, res_dir / "icon.icns")
+    else:
+        raise RuntimeError("Failed to generate macOS icon.icns — aborting build so app icon is not missing")
 
     # Ad-hoc sign so Apple Silicon accepts the updated Info.plist
     subprocess.run(

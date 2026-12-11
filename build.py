@@ -40,6 +40,7 @@ if __name__ == '__main__':
         '--hidden-import=ui.settings_window',
         '--hidden-import=ui.features_window',
         '--hidden-import=ui.math_renderer',
+        '--hidden-import=ui.splash_screen',
         '--collect-all=chromadb',
         '--collect-all=posthog',
         '--collect-all=pygments',
