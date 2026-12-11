@@ -154,24 +154,46 @@ def convert(amount: float, source: str, target: str) -> str:
             
     return ""
 
+_PIL_FORMAT_MAP = {
+    "jpg": "JPEG",
+    "jpeg": "JPEG",
+    "png": "PNG",
+    "webp": "WEBP",
+    "bmp": "BMP",
+    "gif": "GIF",
+    "tif": "TIFF",
+    "tiff": "TIFF",
+}
+
+
 def convert_image(src_path: str, tgt_path: str, target_format: str) -> tuple[bool, str]:
     try:
         from PIL import Image
+        fmt_key = target_format.strip().lower().lstrip(".")
+        pil_fmt = _PIL_FORMAT_MAP.get(fmt_key, fmt_key.upper())
         img = Image.open(src_path)
-        if img.mode in ("RGBA", "P") and target_format.lower() in ("jpeg", "jpg"):
+        if pil_fmt in ("JPEG", "BMP") and img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
-        img.save(tgt_path, format=target_format.upper())
+        img.save(tgt_path, format=pil_fmt)
         return True, tgt_path
     except Exception as e:
         log.error(f"Image conversion failed: {e}")
         return False, ""
 
+
 def resize_image(src_path: str, tgt_path: str, width: int, height: int) -> tuple[bool, str]:
     try:
         from PIL import Image
         img = Image.open(src_path)
+        ext = os.path.splitext(tgt_path)[1].lower().lstrip(".")
+        pil_fmt = _PIL_FORMAT_MAP.get(ext)
+        if pil_fmt in ("JPEG", "BMP") and img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
         img = img.resize((width, height), Image.Resampling.LANCZOS)
-        img.save(tgt_path)
+        if pil_fmt:
+            img.save(tgt_path, format=pil_fmt)
+        else:
+            img.save(tgt_path)
         return True, tgt_path
     except Exception as e:
         log.error(f"Image resize failed: {e}")

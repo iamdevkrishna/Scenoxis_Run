@@ -1056,8 +1056,11 @@ class ResultsPanel(QWidget):
         self._adjust_list_height()
 
     def _show_chat(self, item: ResultItem):
-        from core.config import is_dark_mode
+        from core.config import is_dark_mode, get_ui_scale
         dark = is_dark_mode()
+        ui_scale = get_ui_scale()
+        body_px = max(10, int(round(13 * ui_scale)))
+        code_px = max(9, int(round(12 * ui_scale)))
 
         html = item.html
         if not html and item.raw_text:
@@ -1080,12 +1083,12 @@ class ResultsPanel(QWidget):
         styled = f"""
         <style>
           body {{ color: {fg_main};
-                 font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
-                 font-size: 13px; line-height: 1.6; margin: 0; padding: 0 0 10px 0;
+                 font-family: 'Segoe UI Variable', 'Segoe UI', '.AppleSystemUIFont', sans-serif;
+                 font-size: {body_px}px; line-height: 1.6; margin: 0; padding: 0 0 10px 0;
                  word-wrap: break-word; word-break: break-word; }}
           code {{ background: {bg_code}; border-radius: 3px;
-                 padding: 1px 4px; font-size: 12px;
-                 font-family: 'Cascadia Code', 'Consolas', monospace; }}
+                 padding: 1px 4px; font-size: {code_px}px;
+                 font-family: 'Cascadia Code', 'Consolas', 'Menlo', monospace; }}
           pre  {{ background: {bg_pre}; border-radius: 6px;
                  padding: 10px 14px; overflow-x: auto;
                  border: 1px solid {bd_subtle}; }}

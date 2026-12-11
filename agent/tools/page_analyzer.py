@@ -16,14 +16,40 @@ from langchain_core.tools import tool
 log = logging.getLogger(__name__)
 
 
+def _compress_for_vision(img, max_dim: int = 1280, max_bytes: int = 2_400_000) -> bytes:
+    """Resize and JPEG-compress a PIL Image so Groq Vision never returns 413."""
+    from PIL import Image
+
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+
+    dim = max_dim
+    quality = 82
+    while True:
+        work = img
+        if max(work.width, work.height) > dim:
+            ratio = dim / max(work.width, work.height)
+            work = work.resize(
+                (max(1, int(work.width * ratio)), max(1, int(work.height * ratio))),
+                Image.Resampling.LANCZOS,
+            )
+        buf = io.BytesIO()
+        work.save(buf, format="JPEG", quality=quality, optimize=True)
+        data = buf.getvalue()
+        if len(data) <= max_bytes or (dim <= 720 and quality <= 50):
+            return data
+        if quality > 55:
+            quality -= 12
+        else:
+            dim = int(dim * 0.8)
+
+
 def _capture_screen_pil() -> bytes | None:
-    """Fallback: capture full primary screen using PIL ImageGrab."""
+    """Fallback: capture full primary screen using PIL ImageGrab (compressed for vision)."""
     try:
         from PIL import ImageGrab
         img = ImageGrab.grab()
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        return buf.getvalue()
+        return _compress_for_vision(img)
     except Exception as exc:
         log.error("PIL screen capture failed: %s", exc)
         return None
@@ -48,17 +74,8 @@ def _capture_active_window() -> bytes | None:
                 timeout=5.0,
             )
             if res.returncode == 0 and os.path.exists(tmp_path):
-                img = Image.open(tmp_path).convert("RGB")
-                max_dim = 1024
-                if max(img.width, img.height) > max_dim:
-                    ratio = max_dim / max(img.width, img.height)
-                    img = img.resize(
-                        (int(img.width * ratio), int(img.height * ratio)),
-                        Image.LANCZOS,
-                    )
-                buf = io.BytesIO()
-                img.save(buf, format="PNG")
-                return buf.getvalue()
+                img = Image.open(tmp_path)
+                return _compress_for_vision(img)
         except Exception as exc:
             log.warning("macOS screencapture failed (%s), falling back to PIL", exc)
         finally:
@@ -129,23 +146,14 @@ def _capture_active_window() -> bytes | None:
         gdi32.GetDIBits(mem_dc, bitmap, 0, height, pixel_buf, ctypes.byref(bmi), 0)
 
         img = Image.frombuffer("RGBA", (width, height), bytes(pixel_buf), "raw", "BGRA", 0, 1)
-        img = img.convert("RGB")
-
-        # Resize for Groq vision: keep under 1024px on longest side
-        max_dim = 1024
-        if max(img.width, img.height) > max_dim:
-            ratio = max_dim / max(img.width, img.height)
-            img = img.resize((int(img.width * ratio), int(img.height * ratio)), Image.LANCZOS)
-
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
+        data = _compress_for_vision(img)
 
         # Cleanup GDI objects
         gdi32.DeleteObject(bitmap)
         gdi32.DeleteDC(mem_dc)
         user32.ReleaseDC(hwnd, hwnd_dc)
 
-        return buf.getvalue()
+        return data
 
     except Exception as exc:
         log.warning("PrintWindow capture failed (%s), falling back to PIL", exc)
@@ -177,6 +185,11 @@ def _call_groq_vision(image_bytes: bytes, prompt: str) -> str:
         current_time_str = datetime.datetime.now().strftime("%A, %B %d, %Y %I:%M %p")
         system_prompt += f"\n\nCurrent system time: {current_time_str}"
 
+        if len(image_bytes) > 2_400_000:
+            from PIL import Image
+            image_bytes = _compress_for_vision(Image.open(io.BytesIO(image_bytes)))
+
+        mime = "image/jpeg" if image_bytes[:2] == b"\xff\xd8" else "image/png"
         client = Groq(api_key=api_key, timeout=60.0, max_retries=1)
         b64 = base64.b64encode(image_bytes).decode("utf-8")
         response = client.chat.completions.create(
@@ -188,7 +201,7 @@ def _call_groq_vision(image_bytes: bytes, prompt: str) -> str:
                     "content": [
                         {
                             "type": "image_url",
-                            "image_url": {"url": f"data:image/png;base64,{b64}"},
+                            "image_url": {"url": f"data:{mime};base64,{b64}"},
                         },
                         {"type": "text", "text": prompt or "Describe this screen."},
                     ],

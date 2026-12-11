@@ -37,6 +37,10 @@ class SearchBar(QLineEdit):
         self.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, 0)
         self.setFrame(False)
 
+    def apply_ui_scale(self, scale: float) -> None:
+        self.setFixedHeight(max(30, int(round(38 * scale))))
+        self.setFont(QFont("Segoe UI Variable Display", max(10, int(round(15 * scale))), QFont.Weight.Normal))
+
     def focusNextPrevChild(self, next: bool) -> bool:
         """Catch Tab key before Qt's default focus navigation eats it."""
         self.tab_pressed.emit()

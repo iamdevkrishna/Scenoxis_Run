@@ -1341,7 +1341,7 @@ class _MathLayout:
 # Rendering cache & public API
 # ─────────────────────────────────────────────────────────────────────────────
 
-_RENDER_CACHE: dict[tuple[str, bool, bool], tuple[str, int, int]] = {}
+_RENDER_CACHE: dict[tuple[str, bool, bool, float], tuple[str, int, int]] = {}
 _MAX_CACHE_SIZE = 512
 
 
@@ -1349,12 +1349,14 @@ def render_latex_to_png_b64(
     latex: str,
     display: bool = False,
     dark_mode: bool = True,
+    ui_scale: float = 1.0,
 ) -> tuple[str, int, int]:
     """
     Render a LaTeX math expression to a base64-encoded PNG image.
     Returns (base64_str, logical_width, logical_height).
     """
-    cache_key = (latex, display, dark_mode)
+    scale_key = round(float(ui_scale), 2)
+    cache_key = (latex, display, dark_mode, scale_key)
     if cache_key in _RENDER_CACHE:
         return _RENDER_CACHE[cache_key]
 
@@ -1363,7 +1365,7 @@ def render_latex_to_png_b64(
     if display and isinstance(ast, BoxedNode):
         ast = ast.inner
 
-    font_size = 16.5 if display else 14.8
+    font_size = (16.5 if display else 14.8) * scale_key
     color = QColor(242, 245, 250, 245) if dark_mode else QColor(22, 24, 28, 240)
 
     layout_engine = _MathLayout(font_size, color, display)
@@ -1495,10 +1497,18 @@ def _is_valid_inline_dollar_math(inner: str) -> bool:
     return True
 
 
-def _build_math_html(expr: str, display: bool, dark_mode: bool) -> str:
+def _build_math_html(
+    expr: str,
+    display: bool,
+    dark_mode: bool,
+    ui_scale: float = 1.0,
+    window_width: int = 600,
+) -> str:
     try:
-        b64, logical_w, logical_h = render_latex_to_png_b64(expr, display=display, dark_mode=dark_mode)
-        max_w = 515 if display else 465
+        b64, logical_w, logical_h = render_latex_to_png_b64(
+            expr, display=display, dark_mode=dark_mode, ui_scale=ui_scale
+        )
+        max_w = max(320, window_width - (85 if display else 135))
         if logical_w > max_w:
             scale = max_w / float(logical_w)
             logical_w = max(1, int(round(logical_w * scale)))
@@ -1711,10 +1721,20 @@ def render_markdown_with_math(text: str, dark_mode: bool = True) -> str:
         extensions=["fenced_code", "tables", "nl2br"],
     )
 
+    try:
+        from core.config import get_ui_scale, get_window_width
+        ui_scale = get_ui_scale()
+        win_w = get_window_width()
+    except Exception:
+        ui_scale = 1.0
+        win_w = 600
+
     # 6. Replace math and syntax-highlighted code block placeholders
     for tok, (kind, is_display, payload) in placeholders.items():
         if kind == "math":
-            rendered = _build_math_html(payload, display=is_display, dark_mode=dark_mode)
+            rendered = _build_math_html(
+                payload, display=is_display, dark_mode=dark_mode, ui_scale=ui_scale, window_width=win_w
+            )
             if is_display:
                 html = re.sub(rf"<p>\s*{re.escape(tok)}\s*</p>", rendered, html)
             html = html.replace(tok, rendered)

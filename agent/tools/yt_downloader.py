@@ -32,15 +32,35 @@ def extract_yt_url(text: str) -> Optional[str]:
 _INCOMPATIBLE_CODECS = {"av1", "av01", "vp9", "vp09", "hevc", "h265", "hev1"}
 
 
+def _get_ffmpeg_exe() -> Optional[str]:
+    """Locate ffmpeg from bundled imageio-ffmpeg or system/Homebrew paths."""
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and os.path.exists(exe):
+            return exe
+    except Exception:
+        pass
+    import shutil
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    for candidate in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"):
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
 def _probe_video_codec(filepath: str) -> Optional[str]:
     """Use FFprobe to detect the video codec of a file. Returns codec name or None."""
     try:
         import subprocess
-        try:
-            import imageio_ffmpeg
-            ffprobe_exe = imageio_ffmpeg.get_ffmpeg_exe().replace("ffmpeg", "ffprobe")
-        except ImportError:
-            ffprobe_exe = "ffprobe"
+        ffmpeg_exe = _get_ffmpeg_exe()
+        if not ffmpeg_exe:
+            return None
+        ffprobe_exe = ffmpeg_exe.replace("ffmpeg", "ffprobe")
+        if not os.path.exists(ffprobe_exe):
+            return None
 
         result = subprocess.run(
             [ffprobe_exe, "-v", "quiet", "-select_streams", "v:0",
@@ -64,11 +84,10 @@ def _reencode_to_h264(filepath: str, progress_callback=None) -> str:
 
     try:
         import subprocess
-        try:
-            import imageio_ffmpeg
-            ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-        except ImportError:
-            ffmpeg_exe = "ffmpeg"
+        ffmpeg_exe = _get_ffmpeg_exe()
+        if not ffmpeg_exe:
+            log.info("ffmpeg not available; skipping H.264 re-encode and keeping %s", filepath)
+            return filepath
 
         fixed_path = filepath.rsplit(".", 1)[0] + "_editor_friendly.mp4"
 
@@ -126,11 +145,9 @@ def list_formats(url: str) -> list[dict]:
         "noplaylist": True,
         "extractor_args": {"youtube": ["player_client=android"]},
     }
-    try:
-        import imageio_ffmpeg
-        ydl_opts["ffmpeg_location"] = imageio_ffmpeg.get_ffmpeg_exe()
-    except ImportError:
-        pass
+    ffmpeg_exe = _get_ffmpeg_exe()
+    if ffmpeg_exe:
+        ydl_opts["ffmpeg_location"] = ffmpeg_exe
     print(f"[YT] list_formats() called for: {url}")
     print(f"[YT] Calling yt_dlp.extract_info (this may take a moment)...")
     try:
@@ -184,6 +201,8 @@ def list_formats(url: str) -> list[dict]:
             cat = "Video + Audio"
             note = f"{height}p{int(fps) if fps else ''} [{ext}] {vcodec_short}"
         elif vcodec != "none":
+            if not ffmpeg_exe:
+                continue  # Skip separate-stream mux formats if no ffmpeg binary is available
             cat = "Video + Audio (HQ Muxed)"
             note = f"{height}p{int(fps) if fps else ''} [{ext}] {vcodec_short}"
             fmt_id = f"{fmt_id}+bestaudio/best"
@@ -223,16 +242,17 @@ def list_formats(url: str) -> list[dict]:
     # Sort audio by bitrate or filesize if possible
     ao.sort(key=lambda x: x.get("filesize") or 0, reverse=True)
     
-    # Inject MP3 320kbps option
-    mp3_option = {
-        "category": "Audio Only",
-        "format_id": "bestaudio_mp3_320",
-        "ext": "mp3",
-        "height": None,
-        "note": "[mp3] 320kbps (Converted Best Audio)",
-        "filesize": None
-    }
-    ao.insert(0, mp3_option)
+    # Inject MP3 320kbps option only when ffmpeg is available for extraction
+    if ffmpeg_exe:
+        mp3_option = {
+            "category": "Audio Only",
+            "format_id": "bestaudio_mp3_320",
+            "ext": "mp3",
+            "height": None,
+            "note": "[mp3] 320kbps (Converted Best Audio)",
+            "filesize": None
+        }
+        ao.insert(0, mp3_option)
 
     # Return a curated list: top 6 HQ, top 2 basic, top 5 audio
     curated = va_hq[:6] + va[:2] + ao[:5]
@@ -323,21 +343,25 @@ def download(
             "nocheckcertificate": True,
         }
         
+        ffmpeg_exe = _get_ffmpeg_exe()
+        if ffmpeg_exe:
+            ydl_opts["ffmpeg_location"] = ffmpeg_exe
+
         if format_id == "bestaudio_mp3_320":
-            ydl_opts["format"] = "bestaudio/best"
-            ydl_opts["postprocessors"] = [{
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": "320",
-            }]
+            if ffmpeg_exe:
+                ydl_opts["format"] = "bestaudio/best"
+                ydl_opts["postprocessors"] = [{
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": "320",
+                }]
+            else:
+                ydl_opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
+        elif "+" in format_id and not ffmpeg_exe:
+            # No ffmpeg available to merge streams — fall back to best single-file stream
+            ydl_opts["format"] = "best[ext=mp4]/best"
         else:
             ydl_opts["format"] = format_id
-
-        try:
-            import imageio_ffmpeg
-            ydl_opts["ffmpeg_location"] = imageio_ffmpeg.get_ffmpeg_exe()
-        except ImportError:
-            pass
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)

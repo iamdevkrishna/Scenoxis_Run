@@ -124,6 +124,7 @@ def main() -> int:
         "--collect-all=chromadb",
         "--collect-all=posthog",
         "--collect-all=pygments",
+        "--collect-all=imageio_ffmpeg",
         "--collect-submodules=markdown.extensions",
         "--noconfirm",
         "--clean",

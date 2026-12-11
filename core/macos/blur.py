@@ -13,7 +13,7 @@ import sys
 log = logging.getLogger(__name__)
 
 
-def apply_blur(win_id: int, dark_mode: bool = True) -> bool:
+def apply_blur(win_id: int, dark_mode: bool = True, blur_radius: int | None = None) -> bool:
     """Configure floating NSWindow behavior and compositor background blur on macOS."""
     if sys.platform != "darwin":
         return False
@@ -21,6 +21,9 @@ def apply_blur(win_id: int, dark_mode: bool = True) -> bool:
         import ctypes
         import AppKit
         import objc
+        from core.config import get_blur_amount
+
+        radius = get_blur_amount() if blur_radius is None else max(0, min(100, int(blur_radius)))
 
         ns_view = objc.objc_object(c_void_p=ctypes.c_void_p(int(win_id)))
         ns_window = ns_view.window()
@@ -59,7 +62,7 @@ def apply_blur(win_id: int, dark_mode: bool = True) -> bool:
             cid = cg.CGSMainConnectionID()
             wid = int(ns_window.windowNumber())
             if wid > 0:
-                cg.CGSSetWindowBackgroundBlurRadius(cid, wid, 28)
+                cg.CGSSetWindowBackgroundBlurRadius(cid, wid, radius)
         except Exception as exc:
             log.debug("CGSSetWindowBackgroundBlurRadius unavailable: %s", exc)
 

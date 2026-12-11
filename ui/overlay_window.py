@@ -163,6 +163,9 @@ class _MonoSearchIcon(QWidget):
         dark = is_dark_mode()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        s = min(self.width(), self.height()) / 22.0
+        if abs(s - 1.0) > 0.01:
+            p.scale(s, s)
 
         # Circle (lens)
         color = QColor(255, 255, 255, 90) if dark else QColor(0, 0, 0, 90)
@@ -289,6 +292,10 @@ class OverlayWindow(QWidget):
         # We use standard system fonts (Segoe UI on Windows)
         pass
 
+    def _get_window_width(self) -> int:
+        from core.config import get_window_width
+        return get_window_width() if sys.platform == "darwin" else WINDOW_WIDTH
+
     def _build_ui(self):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -297,7 +304,7 @@ class OverlayWindow(QWidget):
         self._card = QFrame()
         self._card.setObjectName("GlassCard")
         self._card.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
-        self._card.setFixedWidth(WINDOW_WIDTH)
+        self._card.setFixedWidth(self._get_window_width())
         self._card.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self._card.setAutoFillBackground(False)
 
@@ -343,7 +350,14 @@ class OverlayWindow(QWidget):
 
     def _apply_stylesheet(self):
         import os
-        from core.config import is_dark_mode, get_resource_path
+        import re
+        from core.config import is_dark_mode, get_resource_path, get_ui_scale
+        scale = get_ui_scale() if sys.platform == "darwin" else 1.0
+        if hasattr(self, "_search"):
+            self._search.apply_ui_scale(scale)
+        if hasattr(self, "_search_icon"):
+            icon_sz = max(18, int(round(22 * scale)))
+            self._search_icon.setFixedSize(icon_sz, icon_sz)
         qss_path = get_resource_path("ui", "styles.qss")
         try:
             with open(qss_path, "r", encoding="utf-8") as f:
@@ -351,9 +365,24 @@ class OverlayWindow(QWidget):
                 if not is_dark_mode():
                     qss = qss.replace("255, 255, 255", "0, 0, 0")
                     qss = qss.replace("rgba(255,255,255", "rgba(0,0,0")
+                if abs(scale - 1.0) > 0.01:
+                    qss = re.sub(
+                        r"font-size:\s*(\d+)px",
+                        lambda m: f"font-size: {max(8, int(round(int(m.group(1)) * scale)))}px",
+                        qss,
+                    )
                 self.setStyleSheet(qss)
         except FileNotFoundError:
             log.warning("styles.qss not found")
+
+    def reload_appearance(self):
+        """Apply updated width, UI scale, theme, and blur settings live."""
+        if hasattr(self, "_card"):
+            self._card.setFixedWidth(self._get_window_width())
+        self._apply_stylesheet()
+        self._apply_acrylic()
+        self._position_on_active_monitor()
+        self._relayout()
 
     def _setup_animations(self):
         """Create reusable QPropertyAnimations for smooth show/hide."""
@@ -465,17 +494,18 @@ class OverlayWindow(QWidget):
 
     def _position_on_active_monitor(self):
         """Place the window at top-center of the monitor the cursor is on."""
+        win_w = self._get_window_width()
         cursor_pos = QCursor.pos()  # actual mouse position in global coords
         for screen in QGuiApplication.screens():
             if screen.geometry().contains(cursor_pos):
                 geo = screen.availableGeometry()
-                x = geo.x() + (geo.width() - WINDOW_WIDTH) // 2
+                x = geo.x() + (geo.width() - win_w) // 2
                 y = geo.y() + int(geo.height() * 0.18)
                 self.move(x, y)
                 return
         # Fallback: primary screen
         geo = QGuiApplication.primaryScreen().availableGeometry()
-        x = geo.x() + (geo.width() - WINDOW_WIDTH) // 2
+        x = geo.x() + (geo.width() - win_w) // 2
         y = geo.y() + int(geo.height() * 0.18)
         self.move(x, y)
 
@@ -571,12 +601,20 @@ class OverlayWindow(QWidget):
                 painter.setClipPath(clip_path)
 
             # ── Layer 1: Semi-transparent background ──────────────────────────────
-            if dark:
-                bg_alpha = 205 if sys.platform == "darwin" else 110
-                painter.fillRect(self.rect(), QColor(18, 20, 24, bg_alpha) if sys.platform == "darwin" else QColor(0, 0, 0, bg_alpha))
+            if sys.platform == "darwin":
+                from core.config import get_blur_amount
+                blur_val = get_blur_amount()
+                if dark:
+                    bg_alpha = 228 if blur_val <= 2 else 138
+                    painter.fillRect(self.rect(), QColor(18, 20, 24, bg_alpha))
+                else:
+                    bg_alpha = 235 if blur_val <= 2 else 168
+                    painter.fillRect(self.rect(), QColor(245, 245, 248, bg_alpha))
             else:
-                bg_alpha = 220 if sys.platform == "darwin" else 140
-                painter.fillRect(self.rect(), QColor(245, 245, 248, bg_alpha))
+                if dark:
+                    painter.fillRect(self.rect(), QColor(0, 0, 0, 110))
+                else:
+                    painter.fillRect(self.rect(), QColor(245, 245, 248, 140))
 
             # ── Layer 2: Glossy top reflection (Spotlight signature) ───────────────
             gloss = QLinearGradient(0, 0, 0, 60)
@@ -981,8 +1019,9 @@ class OverlayWindow(QWidget):
             if not tgt_path:
                 return
                 
-            # Convert
-            success = resize_image(src_path, tgt_path, width, height)
+            # Resize
+            res = resize_image(src_path, tgt_path, width, height)
+            success = res[0] if isinstance(res, tuple) else bool(res)
             
             if success:
                 self._search.setText("")

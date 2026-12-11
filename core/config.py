@@ -61,12 +61,33 @@ def get_api_key(service: str) -> str:
     return key
 
 def get_llm_model() -> str:
-    """Gets the main LLM model from env or config."""
-    return os.environ.get("LLM_MODEL") or get("LLM_MODEL", "openai/gpt-oss-120b")
+    """Gets the main LLM model from saved config, env, or default."""
+    return get("LLM_MODEL", "") or os.environ.get("LLM_MODEL") or "openai/gpt-oss-120b"
 
 def get_vision_model() -> str:
-    """Gets the vision model from env or config."""
-    return os.environ.get("VISION_MODEL") or get("VISION_MODEL", "qwen/qwen3.6-27b")
+    """Gets the vision model from saved config, env, or default."""
+    return get("VISION_MODEL", "") or os.environ.get("VISION_MODEL") or "meta-llama/llama-4-scout-17b-16e-instruct"
+
+def get_window_width() -> int:
+    """Gets configured overlay width in pixels (default 600)."""
+    try:
+        return max(480, min(960, int(get("window_width", 600))))
+    except Exception:
+        return 600
+
+def get_ui_scale() -> float:
+    """Gets configured UI scale factor (default 1.0)."""
+    try:
+        return max(0.80, min(1.60, float(get("ui_scale", 1.0))))
+    except Exception:
+        return 1.0
+
+def get_blur_amount() -> int:
+    """Gets configured blur radius (0-100, default 48 on macOS)."""
+    try:
+        return max(0, min(100, int(get("blur_amount", 48))))
+    except Exception:
+        return 48
 
 def is_dark_mode() -> bool:
     """Determine if we should use dark mode."""

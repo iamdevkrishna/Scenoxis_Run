@@ -155,9 +155,8 @@ def main() -> int:
         from ui.settings_window import SettingsWindow
         s = SettingsWindow()
         s.exec()
-        # Reload theme after settings close
-        window._apply_stylesheet()
-        window._apply_acrylic()
+        # Reload theme, width, scale, and blur after settings close
+        window.reload_appearance()
     settings_action.triggered.connect(_open_settings)
     tray_menu.addAction(settings_action)
     
@@ -186,8 +185,7 @@ def main() -> int:
             from ui.settings_window import SettingsWindow
             s = SettingsWindow(first_run=True)
             s.exec()
-            window._apply_stylesheet()
-            window._apply_acrylic()
+            window.reload_appearance()
             window.show_overlay()
 
     QTimer.singleShot(350, _maybe_first_run_setup)
