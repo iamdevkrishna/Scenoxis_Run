@@ -1,0 +1,43 @@
+name: Build macOS DMG
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, macos-build]
+    paths:
+      - "main.py"
+      - "agent/**"
+      - "core/**"
+      - "ui/**"
+      - "prompts/**"
+      - "macos/**"
+      - ".github/workflows/build-mac.yml"
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install macOS dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r macos/requirements-mac.txt
+
+      - name: Run offline smoke tests
+        run: python smoke_test.py
+
+      - name: Build Scenoxis Run.app and DMG
+        run: python macos/build_mac.py
+
+      - name: Upload ScenoxisRun-macOS.dmg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScenoxisRun-macOS-DMG
+          path: dist/ScenoxisRun-macOS.dmg

@@ -1,5 +1,6 @@
 import ctypes
 import os
+import sys
 
 # Virtual Key Codes for Media Controls
 VK_MEDIA_PLAY_PAUSE = 0xB3
@@ -17,6 +18,10 @@ def send_media_key(key_code: int):
 
 def execute_sys_control(action: str):
     """Execute a system control action."""
+    if sys.platform == "darwin":
+        from core.macos.system_controls import execute_sys_control as _mac_exec
+        return _mac_exec(action)
+
     action = action.lower().strip()
     
     if action in ["play", "pause", "play/pause"]:

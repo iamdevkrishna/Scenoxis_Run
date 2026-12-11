@@ -73,6 +73,13 @@ _llm: ChatGroq | None = None
 _llm_with_tools: Any  = None
 
 
+def reset_llm_cache() -> None:
+    """Clear cached ChatGroq instances (e.g., after API keys are updated in Settings)."""
+    global _llm, _llm_with_tools
+    _llm = None
+    _llm_with_tools = None
+
+
 def _get_llm() -> ChatGroq:
     global _llm
     if _llm is None:

@@ -3,6 +3,7 @@ import time
 import re
 import subprocess
 import logging
+import sys
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +29,18 @@ def parse_time(time_str: str) -> int:
     return 0
 
 def show_toast(title: str, message: str):
-    """Trigger a native Windows 10/11 toast notification using PowerShell."""
+    """Trigger a native OS notification (Windows toast or macOS Notification Center)."""
+    if sys.platform == "darwin":
+        safe_title = title.replace('"', '\\"')
+        safe_msg = message.replace('"', '\\"')
+        try:
+            subprocess.run(
+                ["osascript", "-e", f'display notification "{safe_msg}" with title "{safe_title}"'],
+                capture_output=True,
+            )
+        except Exception as e:
+            log.error(f"Failed to show macOS notification: {e}")
+        return
     ps_script = f"""
     [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
     [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null

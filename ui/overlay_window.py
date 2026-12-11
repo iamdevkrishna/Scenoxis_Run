@@ -12,6 +12,7 @@ Design:
 """
 import logging
 import subprocess
+import sys
 from typing import Optional
 
 from PySide6.QtCore import (
@@ -215,59 +216,67 @@ class OverlayWindow(QWidget):
     # ─────────────────────────────────────────────────────────────────────
 
     def _setup_window(self):
-        # DO NOT use FramelessWindowHint, as it breaks Windows 11 DWM backdrops on Insider builds.
-        # Instead, we use CustomizeWindowHint.
-        self.setWindowFlags(
-            Qt.WindowType.WindowStaysOnTopHint |
-            Qt.WindowType.Window |
-            Qt.WindowType.CustomizeWindowHint
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        
-        # Windows 11: Remove from taskbar using COM ITaskbarList
-        # This allows us to avoid Qt.Tool (which forces square bottom corners on DWM)
-        try:
-            import ctypes
-            from ctypes import wintypes
-            from ctypes import c_void_p, HRESULT, POINTER, WINFUNCTYPE
-            
-            class GUID(ctypes.Structure):
-                _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16),
-                            ("Data3", ctypes.c_uint16), ("Data4", ctypes.c_uint8 * 8)]
-                            
-            def GUID_from_string(guid_str):
-                guid = GUID()
-                ctypes.windll.ole32.CLSIDFromString(ctypes.c_wchar_p(guid_str), ctypes.byref(guid))
-                return guid
-                
-            CLSID_TaskbarList = GUID_from_string("{56FDF344-FD6D-11D0-958A-006097C9A090}")
-            IID_ITaskbarList = GUID_from_string("{56FDF342-FD6D-11D0-958A-006097C9A090}")
-            
-            class ITaskbarListVtbl(ctypes.Structure):
-                _fields_ = [
-                    ("QueryInterface", c_void_p), ("AddRef", c_void_p), ("Release", c_void_p),
-                    ("HrInit", WINFUNCTYPE(HRESULT, c_void_p)),
-                    ("AddTab", WINFUNCTYPE(HRESULT, c_void_p, wintypes.HWND)),
-                    ("DeleteTab", WINFUNCTYPE(HRESULT, c_void_p, wintypes.HWND)),
-                    ("ActivateTab", WINFUNCTYPE(HRESULT, c_void_p, wintypes.HWND)),
-                    ("SetActiveAlt", WINFUNCTYPE(HRESULT, c_void_p, wintypes.HWND)),
-                ]
-            class ITaskbarList(ctypes.Structure):
-                _fields_ = [("lpVtbl", POINTER(ITaskbarListVtbl))]
-                
-            ctypes.windll.ole32.CoInitialize(None)
-            taskbar = POINTER(ITaskbarList)()
-            res = ctypes.windll.ole32.CoCreateInstance(
-                ctypes.byref(CLSID_TaskbarList), None, 1, 
-                ctypes.byref(IID_ITaskbarList), ctypes.byref(taskbar)
+        if sys.platform == "darwin":
+            self.setWindowFlags(
+                Qt.WindowType.FramelessWindowHint |
+                Qt.WindowType.WindowStaysOnTopHint |
+                Qt.WindowType.Tool
             )
-            if res == 0:
-                taskbar.contents.lpVtbl.contents.HrInit(taskbar)
-                hwnd = int(self.winId())
-                taskbar.contents.lpVtbl.contents.DeleteTab(taskbar, hwnd)
-                self._taskbar = taskbar # Keep reference alive
-        except Exception as e:
-            log.error(f"Failed to hide from taskbar: {e}")
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        else:
+            # DO NOT use FramelessWindowHint, as it breaks Windows 11 DWM backdrops on Insider builds.
+            # Instead, we use CustomizeWindowHint.
+            self.setWindowFlags(
+                Qt.WindowType.WindowStaysOnTopHint |
+                Qt.WindowType.Window |
+                Qt.WindowType.CustomizeWindowHint
+            )
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+            # Windows 11: Remove from taskbar using COM ITaskbarList
+            # This allows us to avoid Qt.Tool (which forces square bottom corners on DWM)
+            try:
+                import ctypes
+                from ctypes import wintypes
+                from ctypes import c_void_p, HRESULT, POINTER, WINFUNCTYPE
+
+                class GUID(ctypes.Structure):
+                    _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16),
+                                ("Data3", ctypes.c_uint16), ("Data4", ctypes.c_uint8 * 8)]
+
+                def GUID_from_string(guid_str):
+                    guid = GUID()
+                    ctypes.windll.ole32.CLSIDFromString(ctypes.c_wchar_p(guid_str), ctypes.byref(guid))
+                    return guid
+
+                CLSID_TaskbarList = GUID_from_string("{56FDF344-FD6D-11D0-958A-006097C9A090}")
+                IID_ITaskbarList = GUID_from_string("{56FDF342-FD6D-11D0-958A-006097C9A090}")
+
+                class ITaskbarListVtbl(ctypes.Structure):
+                    _fields_ = [
+                        ("QueryInterface", c_void_p), ("AddRef", c_void_p), ("Release", c_void_p),
+                        ("HrInit", WINFUNCTYPE(HRESULT, c_void_p)),
+                        ("AddTab", WINFUNCTYPE(HRESULT, c_void_p, wintypes.HWND)),
+                        ("DeleteTab", WINFUNCTYPE(HRESULT, c_void_p, wintypes.HWND)),
+                        ("ActivateTab", WINFUNCTYPE(HRESULT, c_void_p, wintypes.HWND)),
+                        ("SetActiveAlt", WINFUNCTYPE(HRESULT, c_void_p, wintypes.HWND)),
+                    ]
+                class ITaskbarList(ctypes.Structure):
+                    _fields_ = [("lpVtbl", POINTER(ITaskbarListVtbl))]
+
+                ctypes.windll.ole32.CoInitialize(None)
+                taskbar = POINTER(ITaskbarList)()
+                res = ctypes.windll.ole32.CoCreateInstance(
+                    ctypes.byref(CLSID_TaskbarList), None, 1,
+                    ctypes.byref(IID_ITaskbarList), ctypes.byref(taskbar)
+                )
+                if res == 0:
+                    taskbar.contents.lpVtbl.contents.HrInit(taskbar)
+                    hwnd = int(self.winId())
+                    taskbar.contents.lpVtbl.contents.DeleteTab(taskbar, hwnd)
+                    self._taskbar = taskbar # Keep reference alive
+            except Exception as e:
+                log.error(f"Failed to hide from taskbar: {e}")
 
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
         self.setWindowTitle("Scenoxis Run")
@@ -391,7 +400,9 @@ class OverlayWindow(QWidget):
         # Grab the active browser URL for context before we steal focus!
         import core.browser_tracker as bt
         self._active_tab_url = bt.get_active_browser_url()
-        
+
+        if sys.platform == "darwin":
+            self.show()
         self.raise_()
         self.activateWindow()
         self._search.setFocus()
@@ -400,7 +411,7 @@ class OverlayWindow(QWidget):
         # Fix Windows 11 DWM initial missing blur bug:
         # If we resize the window simultaneously while moving it on-screen, DWM still ignores it.
         # We MUST resize the window AFTER it is fully painted on the monitor!
-        if not getattr(self, "_first_show_done", False):
+        if sys.platform == "win32" and not getattr(self, "_first_show_done", False):
             self._first_show_done = True
             QTimer.singleShot(50, self._jiggle_for_dwm)
 
@@ -414,7 +425,11 @@ class OverlayWindow(QWidget):
             return
         self._is_active = False
         self._hiding = False
-        
+
+        if sys.platform == "darwin":
+            self.hide()
+            return
+
         # Instantly hide by moving off-screen to preserve DWM blur composition!
         self.move(-10000, -10000)
         self.lower()  # Force Windows to give focus back to the previous app
@@ -467,48 +482,50 @@ class OverlayWindow(QWidget):
             log.debug("_apply_acrylic failed: %s", exc)
 
     def nativeEvent(self, eventType, message):
-        try:
-            import ctypes
-            from ctypes.wintypes import MSG
-            msg = MSG.from_address(message.__int__())
-            
-            # WM_NCCALCSIZE = 0x0083
-            if msg.message == 0x0083:
-                # By returning 0 when wParam is True, we tell Windows that our client area 
-                # covers the entire window. This hides the standard title bar but preserves 
-                # the DWM frame, drop shadow, and Mica/Acrylic backdrops!
-                if msg.wParam:
-                    return True, 0
-            
-            # WM_NCHITTEST = 0x0084
-            elif msg.message == 0x0084:
-                # Return HTCLIENT (1) so the window cannot be moved or resized by dragging
-                return True, 1
-                
-        except Exception as e:
-            log.error(f"Error in nativeEvent: {e}")
-            
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                from ctypes.wintypes import MSG
+                msg = MSG.from_address(message.__int__())
+
+                # WM_NCCALCSIZE = 0x0083
+                if msg.message == 0x0083:
+                    # By returning 0 when wParam is True, we tell Windows that our client area
+                    # covers the entire window. This hides the standard title bar but preserves
+                    # the DWM frame, drop shadow, and Mica/Acrylic backdrops!
+                    if msg.wParam:
+                        return True, 0
+
+                # WM_NCHITTEST = 0x0084
+                elif msg.message == 0x0084:
+                    # Return HTCLIENT (1) so the window cannot be moved or resized by dragging
+                    return True, 1
+
+            except Exception as e:
+                log.error(f"Error in nativeEvent: {e}")
+
         return super().nativeEvent(eventType, message)
 
     def showEvent(self, event):
         super().showEvent(event)
-        
-        # Apply the Acrylic blur synchronously so it's ready before the fade-in animation starts
+
+        # Apply the Acrylic / macOS NSVisualEffect blur synchronously before display
         self._apply_acrylic()
 
-        # Remove WS_SYSMENU, WS_BORDER, and WS_THICKFRAME to completely hide the 
-        # standard Windows 11 1px glowing outline!
-        try:
-            import ctypes
-            hwnd = int(self.winId())
-            GWL_STYLE = -16
-            WS_SYSMENU = 0x00080000
-            WS_BORDER = 0x00800000
-            WS_THICKFRAME = 0x00040000
-            style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_STYLE)
-            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~WS_SYSMENU & ~WS_BORDER & ~WS_THICKFRAME)
-        except Exception as e:
-            log.error(f"Failed to remove window buttons: {e}")
+        if sys.platform == "win32":
+            # Remove WS_SYSMENU, WS_BORDER, and WS_THICKFRAME to completely hide the
+            # standard Windows 11 1px glowing outline!
+            try:
+                import ctypes
+                hwnd = int(self.winId())
+                GWL_STYLE = -16
+                WS_SYSMENU = 0x00080000
+                WS_BORDER = 0x00800000
+                WS_THICKFRAME = 0x00040000
+                style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_STYLE)
+                ctypes.windll.user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~WS_SYSMENU & ~WS_BORDER & ~WS_THICKFRAME)
+            except Exception as e:
+                log.error(f"Failed to remove window buttons: {e}")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1487,9 +1504,15 @@ class OverlayWindow(QWidget):
         if not exe_path:
             return
         try:
-            import os
-            # Use os.startfile instead of subprocess so console apps (cmd, powershell) get a visible window
-            os.startfile(exe_path)
+            if sys.platform == "darwin":
+                if exe_path.lower().endswith(".app"):
+                    subprocess.Popen(["open", "-a", exe_path], close_fds=True)
+                else:
+                    subprocess.Popen(["open", exe_path], close_fds=True)
+            else:
+                import os
+                # Use os.startfile instead of subprocess so console apps (cmd, powershell) get a visible window
+                os.startfile(exe_path)
         except Exception as exc:
             log.error("Launch failed: %s", exc)
         self.hide_overlay()
@@ -1499,8 +1522,11 @@ class OverlayWindow(QWidget):
             return
         log.info("Launching file: %s", file_path)
         try:
-            import os
-            os.startfile(file_path)
+            if sys.platform == "darwin":
+                subprocess.Popen(["open", file_path], close_fds=True)
+            else:
+                import os
+                os.startfile(file_path)
         except Exception as exc:
             log.error("Launch failed: %s", exc)
         self.hide_overlay()

@@ -39,12 +39,13 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFontDatabase, QFont, QAction, QIcon
 
 
-# Enable High-DPI scaling before creating QApplication
-try:
-    import ctypes
-    ctypes.windll.shcore.SetProcessDpiAwareness(2) # PROCESS_PER_MONITOR_DPI_AWARE
-except Exception:
-    pass
+# Enable High-DPI scaling before creating QApplication (Windows only)
+if sys.platform == "win32":
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(2) # PROCESS_PER_MONITOR_DPI_AWARE
+    except Exception:
+        pass
 
 QApplication.setHighDpiScaleFactorRoundingPolicy(
     Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
@@ -84,7 +85,8 @@ def main() -> int:
     # ── App icon (optional, graceful if missing) ──────────────────────────
     try:
         from PySide6.QtGui import QIcon
-        icon = QIcon("assets/icon.png")
+        from core.config import get_resource_path
+        icon = QIcon(get_resource_path("assets", "icon.png"))
         if not icon.isNull():
             app.setWindowIcon(icon)
     except Exception:
@@ -93,9 +95,12 @@ def main() -> int:
     # ── Create overlay (hidden) ───────────────────────────────────────────
     # We cannot use dummy_parent because it breaks PySide6 WA_TranslucentBackground
     window = OverlayWindow()
-    # Initialize the window by showing it off-screen, forcing DWM to compile the blur frame.
-    window.show()
-    window.move(-10000, -10000)
+    if sys.platform == "win32":
+        # Initialize the window by showing it off-screen, forcing DWM to compile the blur frame.
+        window.show()
+        window.move(-10000, -10000)
+    else:
+        window.hide()
     log.info("Overlay window created")
 
     # ── App index scan (background thread) ───────────────────────────────
@@ -111,16 +116,17 @@ def main() -> int:
     init_converter()
 
     # ── Global hotkey ─────────────────────────────────────────────────────
-    # The hotkey callback is called on the Win32 pump thread; it emits
+    # The hotkey callback is called on the native pump thread; it emits
     # window.toggle_visibility (a Qt signal) which is delivered safe
     # on the main thread via the event loop.
+    hotkey_label = "Option+Space" if sys.platform == "darwin" else "Alt+Space"
     registered = hotkey.register(window.hotkey_callback)
     if not registered:
-        log.error("Failed to register Alt+Space hotkey")
+        log.warning("Failed to register %s hotkey (check permissions/conflicts)", hotkey_label)
     else:
-        log.info("Alt+Space hotkey registered — press to open Scenoxis Run")
+        log.info("%s hotkey registered — press to open Scenoxis Run", hotkey_label)
 
-    # ── System Tray ───────────────────────────────────────────────────────
+    # ── System Tray / Menu Bar ────────────────────────────────────────────
     tray_icon = QSystemTrayIcon(app)
     
     from core.config import get_resource_path
@@ -133,6 +139,11 @@ def main() -> int:
         tray_icon.setIcon(app.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon))
     
     tray_menu = QMenu()
+
+    open_action = QAction(f"Open Scenoxis Run ({hotkey_label})", app)
+    open_action.triggered.connect(window.show_overlay)
+    tray_menu.addAction(open_action)
+    tray_menu.addSeparator()
     
     settings_action = QAction("Settings", app)
     def _open_settings():
@@ -162,14 +173,26 @@ def main() -> int:
     tray_icon.setContextMenu(tray_menu)
     tray_icon.show()
 
+    # ── First-run API key prompt ──────────────────────────────────────────
+    def _maybe_first_run_setup():
+        from core.config import get_api_key
+        if not get_api_key("GROQ"):
+            log.info("GROQ_API_KEY not configured — opening first-run setup")
+            from ui.settings_window import SettingsWindow
+            s = SettingsWindow(first_run=True)
+            s.exec()
+            window._apply_stylesheet()
+            window._apply_acrylic()
+
+    QTimer.singleShot(350, _maybe_first_run_setup)
+
     # ── Optional: show window once on first launch ────────────────────────
     def _check_ready_and_show():
         if mem_thread.is_alive():
             # Still warming up, check again in 100ms
             QTimer.singleShot(100, _check_ready_and_show)
         else:
-            log.info("Initialization complete, showing UI")
-            window.show_overlay
+            log.info("Initialization complete")
 
     _check_ready_and_show()
 

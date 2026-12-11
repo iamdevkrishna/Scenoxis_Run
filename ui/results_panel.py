@@ -39,6 +39,9 @@ _icon_cache: dict[str, Optional[QPixmap]] = {}
 
 
 def _extract_win32_icon(exe_path: str, size: int = 32) -> Optional[QPixmap]:
+    import sys
+    if sys.platform != "win32":
+        return None
     cache_key = f"{exe_path}:{size}"
     if cache_key in _icon_cache:
         return _icon_cache[cache_key]
@@ -165,9 +168,10 @@ def _extract_win32_icon(exe_path: str, size: int = 32) -> Optional[QPixmap]:
 
 
 def _load_icon(path: Optional[str], size: int = 32) -> Optional[QPixmap]:
+    import sys
     if not path:
         return None
-    if os.path.exists(path):
+    if sys.platform == "win32" and os.path.exists(path):
         pix = _extract_win32_icon(path, size)
         if pix:
             return pix

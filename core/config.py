@@ -8,8 +8,14 @@ log = logging.getLogger(__name__)
 APP_NAME = "ScenoxisRun"
 
 def get_config_dir() -> str:
-    appdata = os.environ.get("APPDATA", os.path.expanduser("~"))
-    config_dir = os.path.join(appdata, APP_NAME)
+    import sys
+    if sys.platform == "darwin":
+        base_dir = os.path.expanduser("~/Library/Application Support")
+    elif sys.platform == "win32":
+        base_dir = os.environ.get("APPDATA", os.path.expanduser("~"))
+    else:
+        base_dir = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+    config_dir = os.path.join(base_dir, APP_NAME)
     if not os.path.exists(config_dir):
         try:
             os.makedirs(config_dir, exist_ok=True)
@@ -70,7 +76,19 @@ def is_dark_mode() -> bool:
     if theme == "light":
         return False
     
-    # System default detection on Windows
+    # System default detection
+    import sys
+    if sys.platform == "darwin":
+        try:
+            import subprocess
+            res = subprocess.run(
+                ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                capture_output=True, text=True, timeout=1.0,
+            )
+            return res.returncode == 0 and "dark" in res.stdout.lower()
+        except Exception:
+            return True
+
     try:
         import winreg
         key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")

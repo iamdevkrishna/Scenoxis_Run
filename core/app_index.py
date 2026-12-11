@@ -6,6 +6,7 @@ Provides fuzzy name matching via rapidfuzz.
 """
 import os
 import re
+import sys
 import time
 import logging
 import threading
@@ -13,7 +14,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-import win32com.client
 from rapidfuzz import fuzz
 
 log = logging.getLogger(__name__)
@@ -172,6 +172,7 @@ class AppIndex:
         # COM must be initialised on the thread that uses it
         try:
             import pythoncom
+            import win32com.client
             pythoncom.CoInitialize()
             shell = win32com.client.Dispatch("WScript.Shell")
         except Exception as exc:
@@ -308,6 +309,16 @@ class AppIndex:
         self._scan()
         self._schedule_refresh()
 
+
+if sys.platform == "darwin":
+    from core.macos.app_index import (  # noqa: F401
+        AppEntry,
+        AppIndex,
+        SCAN_ROOTS,
+        FUZZY_THRESHOLD,
+        MAX_RESULTS,
+        REFRESH_INTERVAL,
+    )
 
 # Module-level singleton
 _index: AppIndex | None = None

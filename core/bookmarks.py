@@ -6,7 +6,12 @@ from pathlib import Path
 log = logging.getLogger("scenoxis.bookmarks")
 
 def _get_bookmarks_file() -> Path:
-    app_data = Path(os.getenv("APPDATA", os.path.expanduser("~"))) / ".scenoxis"
+    import sys
+    if sys.platform == "darwin":
+        from core.config import get_config_dir
+        app_data = Path(get_config_dir())
+    else:
+        app_data = Path(os.getenv("APPDATA", os.path.expanduser("~"))) / ".scenoxis"
     app_data.mkdir(parents=True, exist_ok=True)
     return app_data / "bookmarks.json"
 

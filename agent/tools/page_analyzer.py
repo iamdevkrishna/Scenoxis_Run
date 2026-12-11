@@ -8,6 +8,9 @@ import logging
 import base64
 import io
 import os
+import subprocess
+import sys
+import tempfile
 from langchain_core.tools import tool
 
 log = logging.getLogger(__name__)
@@ -28,9 +31,44 @@ def _capture_screen_pil() -> bytes | None:
 
 def _capture_active_window() -> bytes | None:
     """
-    Attempt to capture just the foreground window using PrintWindow,
-    falling back to full-screen grab.
+    Attempt to capture the foreground window/screen:
+    - macOS: screencapture -x (with PIL ImageGrab fallback)
+    - Windows: PrintWindow (with PIL ImageGrab fallback)
     """
+    if sys.platform == "darwin":
+        tmp_path = None
+        try:
+            from PIL import Image
+
+            fd, tmp_path = tempfile.mkstemp(suffix=".png")
+            os.close(fd)
+            res = subprocess.run(
+                ["screencapture", "-x", "-t", "png", tmp_path],
+                capture_output=True,
+                timeout=5.0,
+            )
+            if res.returncode == 0 and os.path.exists(tmp_path):
+                img = Image.open(tmp_path).convert("RGB")
+                max_dim = 1024
+                if max(img.width, img.height) > max_dim:
+                    ratio = max_dim / max(img.width, img.height)
+                    img = img.resize(
+                        (int(img.width * ratio), int(img.height * ratio)),
+                        Image.LANCZOS,
+                    )
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                return buf.getvalue()
+        except Exception as exc:
+            log.warning("macOS screencapture failed (%s), falling back to PIL", exc)
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+        return _capture_screen_pil()
+
     try:
         import ctypes
         import ctypes.wintypes

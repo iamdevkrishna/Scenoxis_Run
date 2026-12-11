@@ -7,6 +7,7 @@ launch apps when needed within a chat turn.
 """
 import os
 import subprocess
+import sys
 import logging
 from langchain_core.tools import tool
 from core.app_index import get_index
@@ -16,6 +17,13 @@ log = logging.getLogger(__name__)
 
 def _launch_exe(path: str) -> None:
     """Launch an executable or file using the best method for its type."""
+    if sys.platform == "darwin":
+        if path.lower().endswith(".app"):
+            subprocess.Popen(["open", "-a", path], close_fds=True)
+        else:
+            subprocess.Popen(["open", path], close_fds=True)
+        return
+
     lower = path.lower()
     if lower.startswith("shell:appsfolder"):
         # UWP App launch

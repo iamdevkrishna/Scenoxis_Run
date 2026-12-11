@@ -1,14 +1,17 @@
 import subprocess
 import os
+import sys
 import logging
 
 log = logging.getLogger(__name__)
 
 def search_files(query: str, limit: int = 15) -> list[str]:
     """
-    Search for files using the Everything command line interface (es.exe).
-    es.exe must be installed and in the system PATH, or located in the app directory.
+    Search for files using Spotlight (mdfind) on macOS or Everything (es.exe) on Windows.
     """
+    if sys.platform == "darwin":
+        from core.macos.file_search import search_files as _mac_search_files
+        return _mac_search_files(query, limit=limit)
     # Check if es.exe exists in the current directory or PATH
     es_path = "es.exe"
     if os.path.exists("bin/es.exe"):

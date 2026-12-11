@@ -705,20 +705,28 @@ class _MathLayout:
         self.display = display
 
     def _font(self, size: float, style: str) -> QFont:
+        import sys
+        is_mac = sys.platform == "darwin"
+
         if style == "mono":
-            f = QFont("Cascadia Code")
-            if f.family() != "Cascadia Code":
+            f = QFont("Menlo" if is_mac else "Cascadia Code")
+            if not is_mac and f.family() != "Cascadia Code":
                 f = QFont("Consolas")
         elif style == "text":
-            f = QFont("Segoe UI Variable")
-            if "Segoe" not in f.family():
+            f = QFont(".AppleSystemUIFont" if is_mac else "Segoe UI Variable")
+            if not is_mac and "Segoe" not in f.family():
                 f = QFont("Segoe UI")
         elif style == "sans":
-            f = QFont("Segoe UI")
+            f = QFont(".AppleSystemUIFont" if is_mac else "Segoe UI")
         else:
-            f = QFont("Cambria Math")
-            if f.family() != "Cambria Math":
-                f = QFont("Cambria")
+            if is_mac:
+                f = QFont("STIX Two Math")
+                if f.family() != "STIX Two Math":
+                    f = QFont("Times New Roman")
+            else:
+                f = QFont("Cambria Math")
+                if f.family() != "Cambria Math":
+                    f = QFont("Cambria")
 
         f.setPixelSize(max(9, int(round(size))))
         f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)

@@ -12,32 +12,55 @@ CACHE_EXPIRY = 86400  # 24 hours
 
 _rates = {}
 
+def _get_cache_file() -> str:
+    import sys
+    if getattr(sys, "frozen", False) or sys.platform == "darwin":
+        from core.config import get_config_dir
+        cache_dir = os.path.join(get_config_dir(), "data")
+        os.makedirs(cache_dir, exist_ok=True)
+        user_cache = os.path.join(cache_dir, "currency_cache.json")
+        if not os.path.exists(user_cache):
+            from core.config import get_resource_path
+            bundled = get_resource_path("data", "currency_cache.json")
+            if os.path.exists(bundled):
+                try:
+                    import shutil
+                    shutil.copy2(bundled, user_cache)
+                except Exception:
+                    pass
+        return user_cache
+    if not os.path.exists("data"):
+        os.makedirs("data", exist_ok=True)
+    return CACHE_FILE
+
+
 def init_converter():
     """Initializes the converter by loading cached rates and starting a background update if needed."""
-    if not os.path.exists("data"):
-        os.makedirs("data")
-    
-    _load_cache()
-    if _is_cache_stale():
-        threading.Thread(target=_update_rates, daemon=True).start()
+    cache_path = _get_cache_file()
+    _load_cache(cache_path)
+    if _is_cache_stale(cache_path):
+        threading.Thread(target=_update_rates, args=(cache_path,), daemon=True).start()
 
-def _load_cache():
+def _load_cache(cache_path: str | None = None):
     global _rates
-    if os.path.exists(CACHE_FILE):
+    path = cache_path or _get_cache_file()
+    if os.path.exists(path):
         try:
-            with open(CACHE_FILE, "r") as f:
+            with open(path, "r") as f:
                 data = json.load(f)
                 _rates = data.get("rates", {})
         except Exception as e:
             log.error(f"Failed to load currency cache: {e}")
 
-def _is_cache_stale() -> bool:
-    if not os.path.exists(CACHE_FILE):
+def _is_cache_stale(cache_path: str | None = None) -> bool:
+    path = cache_path or _get_cache_file()
+    if not os.path.exists(path):
         return True
-    return (time.time() - os.path.getmtime(CACHE_FILE)) > CACHE_EXPIRY
+    return (time.time() - os.path.getmtime(path)) > CACHE_EXPIRY
 
-def _update_rates():
+def _update_rates(cache_path: str | None = None):
     global _rates
+    path = cache_path or _get_cache_file()
     try:
         url = "https://open.er-api.com/v6/latest/USD"
         req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
@@ -45,7 +68,7 @@ def _update_rates():
             data = json.loads(response.read().decode('utf-8'))
             if "rates" in data:
                 _rates = data["rates"]
-                with open(CACHE_FILE, "w") as f:
+                with open(path, "w") as f:
                     json.dump(data, f)
                 log.info("Currency rates updated successfully.")
     except Exception as e:

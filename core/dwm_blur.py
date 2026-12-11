@@ -75,6 +75,9 @@ def apply_blur(hwnd: int, dark_mode: bool = True, tint_color: int = 0x01000000) 
     On Windows 11+, also sets DWMWA_WINDOW_CORNER_PREFERENCE to natively round
     the window corners at the compositor level, eliminating black corner artifacts.
     """
+    if sys.platform == "darwin":
+        from core.macos.blur import apply_blur as _mac_apply_blur
+        return _mac_apply_blur(hwnd, dark_mode=dark_mode)
     if sys.platform != "win32":
         return False
 
@@ -179,6 +182,8 @@ def apply_blur(hwnd: int, dark_mode: bool = True, tint_color: int = 0x01000000) 
 
 
 def remove_blur(hwnd: int) -> None:
+    if sys.platform != "win32":
+        return
     try:
         fn = _get_set_wca()
         if fn is not None:
